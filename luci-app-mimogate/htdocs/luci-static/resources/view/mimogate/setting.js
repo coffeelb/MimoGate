@@ -24,56 +24,24 @@ const serviceAction = rpc.declare({
 });
 
 const STATUS_CSS = `
-:root {
-	--mimogate-text: #000000;
-	--mimogate-muted: #6b7280;
-}
-html[data-darkmode="true"] {
-	--mimogate-text: #e0e0e0;
-	--mimogate-muted: #9ca3af;
-}
-.mimogate-status-bar {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 8px 40px;
-	padding: 10px 0;
-}
-.mimogate-status-bar .status-item .k {
-	font-size: 12px;
-	color: var(--mimogate-muted);
-}
-.mimogate-status-bar .status-item .v {
-	font-size: 14px;
-	font-weight: bold;
-	color: var(--mimogate-text);
-	margin-top: 2px;
-}
-.mimogate-dot {
-	display: inline-block;
-	width: 10px;
-	height: 10px;
-	border-radius: 50%;
-	margin-right: 6px;
-	vertical-align: baseline;
-}
+.mimogate-status-bar { display: flex; flex-wrap: wrap; gap: 8px 40px; padding: 10px 0; }
+.mimogate-status-bar .k { font-size: 12px; color: #6b7280; }
+.mimogate-status-bar .v { font-size: 14px; font-weight: bold; margin-top: 2px; }
+html[data-darkmode="true"] .mimogate-status-bar .k,
+html[data-darkmode="true"] .mimogate-text.muted { color: #9ca3af; }
+.mimogate-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; }
 .mimogate-dot.success { background: #16a34a; }
 .mimogate-dot.danger { background: #dc2626; }
 .mimogate-dot.muted { background: #9ca3af; }
 .mimogate-text.success { color: #16a34a; }
 .mimogate-text.danger { color: #dc2626; }
-.mimogate-text.muted { color: var(--mimogate-muted); }
+.mimogate-text.muted { color: #6b7280; }
 `;
 
 function formatMtime(epoch) {
 	const d = new Date(epoch * 1000);
 	const pad = (n) => String(n).padStart(2, '0');
 	return '%d-%s-%s %s:%s'.format(d.getFullYear(), pad(d.getMonth() + 1), pad(d.getDate()), pad(d.getHours()), pad(d.getMinutes()));
-}
-
-function formatShortMtime(epoch) {
-	const d = new Date(epoch * 1000);
-	const pad = (n) => String(n).padStart(2, '0');
-	return '%s-%s %s:%s'.format(pad(d.getMonth() + 1), pad(d.getDate()), pad(d.getHours()), pad(d.getMinutes()));
 }
 
 function shortVersion(raw) {
@@ -156,7 +124,7 @@ return view.extend({
 		const barVerEl = E('div', { 'class': 'v' }, verRes?.ok ? shortVersion(verRes.version) : _('Unknown'));
 		const cnStateEl = E('span', {}, '—');
 
-		const statusItem = (label, valEl) => E('div', { 'class': 'status-item' }, [
+		const statusItem = (label, valEl) => E('div', {}, [
 			E('div', { 'class': 'k' }, label),
 			valEl
 		]);
@@ -183,12 +151,9 @@ return view.extend({
 				E('span', { 'class': 'mimogate-dot ' + cls }),
 				E('span', { 'class': 'mimogate-text ' + cls }, text)
 			]);
-			dom.content(barCnEl, st.cn_cached && st.cn_mtime
-				? '%s · %s'.format(_('Cached'), formatShortMtime(st.cn_mtime))
-				: _('Bundled snapshot'));
-			dom.content(cnStateEl, st.cn_cached && st.cn_mtime
-				? '%s · %s'.format(_('Cached'), formatMtime(st.cn_mtime))
-				: _('Bundled snapshot'));
+			const cnTime = st.cn_cached && st.cn_mtime ? formatMtime(st.cn_mtime) : '';
+			dom.content(barCnEl, cnTime ? '%s · %s'.format(_('Cached'), cnTime.slice(5)) : _('Bundled snapshot'));
+			dom.content(cnStateEl, cnTime ? '%s · %s'.format(_('Cached'), cnTime) : _('Bundled snapshot'));
 		};
 
 		const syncStatus = () => {
@@ -198,7 +163,6 @@ return view.extend({
 		this._syncStatus = syncStatus;
 
 		renderStatus(statusRes?.ok ? statusRes : null);
-		renderPanelBar(uci.get('mimogate', 'config', 'panel_enabled') === '1');
 
 		const updateCnBtn = E('button', {
 			'type': 'button',
@@ -221,8 +185,25 @@ return view.extend({
 		}, _('Update list'));
 
 		const m = new form.Map('mimogate', 'MimoGate', 'minimal LuCI app for Mihomo');
+		const statusSection = E('div', { 'class': 'cbi-section' }, [
+			E('style', [ STATUS_CSS ]),
+			E('div', { 'class': 'cbi-section-node' }, [
+				E('div', { 'class': 'mimogate-status-bar' }, [
+					statusItem(_('Running status'), barStateEl),
+					statusItem(_('Panel'), barPanelEl),
+					statusItem(_('Mainland China IP'), barCnEl),
+					statusItem(_('Mihomo version'), barVerEl)
+				])
+			])
+		]);
+		const bar = m.section(form.TypedSection);
+		bar.render = () => {
+			renderPanelBar(uci.get('mimogate', 'config', 'panel_enabled') === '1');
+			return statusSection;
+		};
+
 		const s = m.section(form.NamedSection, 'config', 'mimogate');
-		s.tab('general', _('General'));
+		s.tab('general', _('Settings'));
 		s.tab('access', _('Access control'));
 
 		let o;
@@ -291,7 +272,7 @@ return view.extend({
 		o.cfgvalue = () => E('div', { 'style': 'display:flex; align-items:center; gap:.75em; flex-wrap:wrap' }, [ updateCnBtn, cnStateEl ]);
 
 		o = s.taboption('access', form.MultiValue, 'listen_interfaces', _('Listen interfaces'),
-			_('Select LAN/VLAN interfaces to proxy. Leave empty to use the default lan interface.'));
+			_('Select LAN/VLAN interfaces to proxy.'));
 		const seenDevs = new Set();
 		for (const iface of ifaces || []) {
 			const dev = iface?.l3_device || iface?.device;
@@ -301,9 +282,13 @@ return view.extend({
 			    (iface?.route || []).some(r => r?.mask === 0))
 				continue;
 			seenDevs.add(dev);
-			o.value(dev, name ? '%s (%s)'.format(dev, name) : dev);
+			const label = name ? '%s (%s)'.format(dev, name) : dev;
+			if (name === 'lan')
+				o.default = dev;
+			o.value(dev, label);
 		}
-		o.placeholder = _('Default (lan)');
+		o.optional = false;
+		o.rmempty = false;
 
 		o = s.taboption('access', form.ListValue, 'acl_mode', _('Access control mode'),
 			_('Control which LAN devices use Mihomo by MAC, IPv4, IPv6, or CIDR.'));
@@ -332,21 +317,6 @@ return view.extend({
 
 		poll.add(() => syncStatus(), POLL_INTERVAL);
 
-		return m.render().then((mapEl) => {
-			const firstSection = mapEl.querySelector('.cbi-section');
-			const statusSection = E('div', { 'class': 'cbi-section' }, [
-				E('div', { 'class': 'cbi-section-node' }, [
-					E('div', { 'class': 'mimogate-status-bar' }, [
-						statusItem(_('Running status'), barStateEl),
-						statusItem(_('Panel'), barPanelEl),
-						statusItem(_('Mainland China IP'), barCnEl),
-						statusItem(_('Mihomo version'), barVerEl)
-					])
-				])
-			]);
-			mapEl.insertBefore(E('style', [ STATUS_CSS ]), mapEl.firstChild);
-			mapEl.insertBefore(statusSection, firstSection);
-			return mapEl;
-		});
+		return m.render();
 	}
 });
