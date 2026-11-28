@@ -28,9 +28,6 @@ msgstr "配置无效，未保存。"
 msgid "Running"
 msgstr "运行中"
 
-msgid "Save"
-msgstr "保存"
-
 msgid "Saved, but the service failed to restart:"
 msgstr "已保存，但服务重启失败："
 
@@ -63,6 +60,9 @@ msgstr "配置超出网页传输上限。"
 
 msgid "Specify ports to proxy, separated by commas."
 msgstr "指定代理的端口，用逗号隔开。"
+
+msgid "Enter ports from 1 to 65535 separated by ASCII commas (,)."
+msgstr "请输入 1 到 65535 之间的端口，并用英文逗号（,）隔开。"
 
 msgid "Mainland China IP"
 msgstr "中国大陆 IP"
@@ -223,9 +223,6 @@ msgstr "代理开关"
 
 msgid "Enable MimoGate and start on boot."
 msgstr "启用 MimoGate 并随开机自启。"
-
-msgid "Reset"
-msgstr "复位"
 
 msgid "Panel"
 msgstr "面板"
