@@ -3,9 +3,6 @@ log-level: error
 ipv6: true
 tcp-concurrent: true
 
-profile:
-  store-selected: true
-
 proxies:
   - name: main-out
     type: hysteria2
