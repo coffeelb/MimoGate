@@ -1,7 +1,6 @@
 mode: rule
 log-level: error
 ipv6: true
-tcp-concurrent: true
 
 proxies:
   - name: main-out
@@ -84,5 +83,5 @@ rule-providers:
 rules:
   - DOMAIN-SUFFIX,browserleaks.com,main-out
   - RULE-SET,cn_domain,DIRECT
-  - RULE-SET,cn_ip,DIRECT,no-resolve
+  - RULE-SET,cn_ip,DIRECT
   - MATCH,main-out
