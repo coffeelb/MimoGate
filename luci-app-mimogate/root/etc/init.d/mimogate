@@ -404,10 +404,15 @@ post_down() (
 mihomo_post_up() {
 	# A busy TUN can still have the expected name but belong to an old core.
 	if ! grep -Eq "^iff:[[:space:]]+$TUN_DEVICE$" /proc/"$1"/fdinfo/* 2>/dev/null; then
-		log_ports "Mihomo PID $1 does not own $TUN_DEVICE."
+		log_ports "Mihomo PID $1 does not own $TUN_DEVICE; terminating core."
+		kill -TERM "$1" 2>/dev/null
 		return 1
 	fi
-	start_routing "$1" || return 1
+	if ! start_routing "$1"; then
+		log_ports "Routing setup failed for Mihomo PID $1; terminating core."
+		kill -TERM "$1" 2>/dev/null
+		return 1
+	fi
 	/etc/init.d/mimogate dnsmasq_up "$1" </dev/null >/dev/null 2>&1 &
 }
 
@@ -679,26 +684,6 @@ wan_link_state() {
 	ubus call network.interface.wan status 2>/dev/null | jsonfilter -e '@.up'
 }
 
-boot() {
-	procd_lock
-	local defer_wan
-	if [ "$(wan_link_state)" != false ]; then
-		start "$@"
-		return $?
-	fi
-
-	: > "$BOOT_WAN_PENDING" || return 1
-	defer_wan=1
-	rc_procd : || {
-		rm -f "$BOOT_WAN_PENDING"
-		return 1
-	}
-	defer_wan=
-	log_ports 'Waiting for WAN before starting Mihomo.'
-	# Cover WAN coming up before procd registered the trigger.
-	wan_online "$@"
-}
-
 wan_online() {
 	procd_lock
 	[ -f "$BOOT_WAN_PENDING" ] && [ "$(wan_link_state)" = true ] || return 0
@@ -714,8 +699,15 @@ start_service() {
 	start_failed=1
 	rm -f "$BOOT_WAN_PENDING"
 	prepare_log && : > "$LOG_FILE" && : > "$MIHOMO_LOG_FILE" || return 1
+	if [ "$(wan_link_state)" = false ]; then
+		log_ports 'WAN interface is down; deferring Mihomo startup until WAN is online.'
+		: > "$BOOT_WAN_PENDING"
+		defer_wan=1
+		start_failed=
+		return 0
+	fi
 	if [ ! -x "$CORE" ] || [ ! -s "$CONFIG" ]; then
-		printf '%s\n' "Missing Mihomo executable or configuration at $CONFIG." >> "$LOG_FILE"
+		log_ports "Missing Mihomo executable or configuration at $CONFIG."
 		return 1
 	fi
 

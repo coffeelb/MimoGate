@@ -83,10 +83,12 @@ function status(_, reply) {
 
 		const instance = state?.mimogate?.instances?.main;
 		const cnStat = fs.stat(cnCache);
+		const routingPid = trim(fs.readfile('/var/run/mimogate-routing.pid') ?? '');
+		const running = !!instance?.running && length(routingPid) > 0;
 		reply({
 			ok: true,
-			running: !!instance?.running,
-			pid: instance?.running ? instance.pid : null,
+			running,
+			pid: running ? instance.pid : null,
 			installed: fs.access(core, 'x'),
 			configured: !!fs.stat(config)?.size,
 			cn_cached: !!cnStat?.size,

@@ -1,5 +1,5 @@
 mode: rule
-log-level: error
+log-level: warning
 ipv6: true
 
 proxies:
