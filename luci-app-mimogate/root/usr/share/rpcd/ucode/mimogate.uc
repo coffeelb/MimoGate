@@ -9,6 +9,7 @@ const init = '/etc/init.d/mimogate';
 const directory = '/etc/mimogate';
 const config = directory + '/config.yaml';
 const cnCache = directory + '/cn.nft';
+const cnBundled = '/usr/share/mimogate/cn.nft';
 const template = '/usr/share/mimogate/config.default.yaml';
 const maxSize = 48 * 1024;
 let saving = false;
@@ -44,6 +45,18 @@ function exec(command, params, done) {
 		done(null);
 }
 
+function readBundledCnDate() {
+	const head = fs.readfile(cnBundled, 512);
+	if (head == null)
+		return null;
+	for (let line in split(head, '\n')) {
+		const m = match(line, /^#[ \t]*updated:[ \t]*([0-9]{4}-[0-9]{2}-[0-9]{2})/);
+		if (m)
+			return m[1];
+	}
+	return null;
+}
+
 function validateConfig(source, runtime, done) {
 	exec('/bin/sh', [
 		'-c', '. /etc/init.d/mimogate; check_runtime_config "$1" "$2"',
@@ -77,7 +90,8 @@ function status(_, reply) {
 			installed: fs.access(core, 'x'),
 			configured: !!fs.stat(config)?.size,
 			cn_cached: !!cnStat?.size,
-			cn_mtime: cnStat?.size ? cnStat.mtime : null
+			cn_mtime: cnStat?.size ? cnStat.mtime : null,
+			cn_bundled_date: readBundledCnDate()
 		});
 	}))
 		reply(failure('Could not read procd service status.'));

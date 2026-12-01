@@ -31,7 +31,7 @@ type config_load >/dev/null 2>&1 || . /lib/functions.sh
 START=99
 STOP=10
 USE_PROCD=1
-EXTRA_COMMANDS="clear_log clear_mihomo_log dnsmasq_up stop_routing wan_online update_cn"
+EXTRA_COMMANDS="clear_log clear_mihomo_log post_down dnsmasq_up stop_routing wan_online update_cn"
 
 CORE=/usr/bin/mihomo
 WORKDIR=/etc/mimogate
@@ -41,7 +41,6 @@ DEFAULT_PORTS_CONFIG=/usr/share/mimogate/proxy-ports.default
 LOG_DIR=/var/log/mimogate
 LOG_FILE="$LOG_DIR/mimogate.log"
 MIHOMO_LOG_FILE="$LOG_DIR/mihomo.log"
-DNS_PORT=1053
 DIRECT_DNS4=223.5.5.5
 DNSMASQ_INIT=/etc/init.d/dnsmasq
 DNSMASQ_STATE=/var/run/mimogate-dnsmasq
@@ -49,14 +48,20 @@ TUN_DEVICE=mimogate0
 ROUTE_TABLE=10900
 TUN_MARK=0x40000000
 CORE_MARK=0x20000000
-RUNTIME_CONFIG=/var/run/mimogate.yaml
+RUN_DIR=/var/run/mimogate
+RUNTIME_CONFIG="$RUN_DIR/mimogate.yaml"
 ROUTING_READY=/var/run/mimogate-routing.pid
 BOOT_WAN_PENDING=/var/run/mimogate-boot-wan
 ROUTING_UP='. /etc/init.d/mimogate; mihomo_post_up "$PPID"'
-ROUTING_DOWN='[ ! -r /etc/init.d/mimogate ] || { . /etc/init.d/mimogate; stop_routing "$PPID"; }'
+ROUTING_DOWN='[ ! -r /etc/init.d/mimogate ] || { . /etc/init.d/mimogate; post_down "$PPID"; }'
 CN_CACHE="$WORKDIR/cn.nft"
 CN_DEFAULT=/usr/share/mimogate/cn.nft
 CN_URL=https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geoip/cn.list
+
+prepare_run_dir() (
+	umask 077
+	mkdir -p "$RUN_DIR" && chmod 0700 "$RUN_DIR"
+)
 
 prepare_log() (
 	umask 077
@@ -143,9 +148,22 @@ valid_ipv4() {
 	} END { exit !ok }'
 }
 
-detect_fakeip() {
+inspect_config() {
+	local k v
+	DNS_PORT=0
+	FAKEIP4=
+	FAKEIP6=
 	[ -r "$1" ] || return 0
-	awk '
+	while IFS='=' read -r k v; do
+		case "$k" in
+			DNS_PORT)
+				case "$v" in ''|*[!0-9]*) ;; *) DNS_PORT="$v" ;; esac
+				;;
+			FAKEIP4) FAKEIP4="$v" ;;
+			FAKEIP6) FAKEIP6="$v" ;;
+		esac
+	done <<-EOF
+$(awk '
 		function unquote(s) {
 			sub(/^[ \t]+/, "", s); sub(/[ \t]+#.*$/, "", s); sub(/[ \t]+$/, "", s)
 			if (s ~ /^".*"$/) { sub(/^"/, "", s); sub(/"$/, "", s) }
@@ -167,6 +185,9 @@ detect_fakeip() {
 		}
 		NR == 1 { sub(/^\357\273\277/, "") }
 		{ sub(/\r$/, "") }
+		/^x-mimogate-config:[ \t]*(&[^ \t#]+[ \t]*)?(#.*)?$/ { wrapped = 1; next }
+		wrapped && /^[^ \t#]/ { wrapped = 0; in_dns = 0 }
+		wrapped && /^  / { $0 = substr($0, 3) }
 		/^dns:[ \t]*(#.*)?$/ { in_dns = 1; ind = -1; next }
 		in_dns && /^[^ \t#]/ { in_dns = 0 }
 		!in_dns || /^[ \t]*(#.*)?$/ { next }
@@ -176,18 +197,33 @@ detect_fakeip() {
 			if (RLENGTH != ind) next
 			s = substr($0, ind + 1)
 			if (s ~ /^enable:[ \t]*/) { sub(/^enable:[ \t]*/, "", s); if (tolower(unquote(s)) == "false") off = 1 }
+			else if (s ~ /^listen:[ \t]*/) {
+				sub(/^listen:[ \t]*/, "", s)
+				v = unquote(s)
+				if (match(v, /:[0-9]+$/)) {
+					p = substr(v, RSTART + 1) + 0
+					if (p >= 1 && p <= 65535) dns_port = p
+				}
+			}
 			else if (s ~ /^enhanced-mode:[ \t]*/) { sub(/^enhanced-mode:[ \t]*/, "", s); mode = tolower(unquote(s)) }
 			else if (s ~ /^fake-ip-range:[ \t]*/) { sub(/^fake-ip-range:[ \t]*/, "", s); raw4 = unquote(s) }
 			else if (s ~ /^fake-ip-range6:[ \t]*/) { sub(/^fake-ip-range6:[ \t]*/, "", s); raw6 = unquote(s) }
 		}
 		END {
-			if (off || mode != "fake-ip") exit 0
+			if (off) {
+				print "DNS_PORT=0"
+				exit 0
+			}
+			print "DNS_PORT=" (dns_port + 0)
+			if (mode != "fake-ip") exit 0
 			r4 = mask_v4(raw4 != "" ? raw4 : "198.18.0.1/16")
 			if (r4 == "") r4 = "198.18.0.0/16"
 			r6 = (raw6 ~ /^[0-9a-fA-F:]+\/[0-9]+$/ && index(raw6, ":") > 0 && split(raw6, b, "/") == 2 && b[2]+0 >= 1 && b[2]+0 <= 128) ? raw6 : ""
-			print (r6 != "" ? r4 " " r6 : r4)
+			print "FAKEIP4=" r4
+			if (r6 != "") print "FAKEIP6=" r6
 		}
-	' "$1"
+	' "$1")
+EOF
 }
 
 load_settings() {
@@ -209,6 +245,7 @@ load_settings() {
 prepare_runtime_config() (
 	umask 077
 	local panel_enabled panel_port panel_secret quic_reject ipv6_support direct_dns
+	prepare_run_dir || return 1
 	load_settings
 	PANEL_SECRET="$panel_secret" awk \
 		-v device="$TUN_DEVICE" \
@@ -295,7 +332,7 @@ build_cn_nft() {
 }
 
 validate_cn_nft() {
-	sed '1s/^table inet mimogate /table inet mimogate_check /' "$1" | nft -c -f - >/dev/null 2>&1
+	sed 's/^table inet mimogate /table inet mimogate_check /' "$1" | nft -c -f - >/dev/null 2>&1
 }
 
 update_cn() (
@@ -352,9 +389,17 @@ clear_routing() {
 }
 
 dnsmasq_up() {
-	[ -n "${1:-}" ] && [ "$(cat "$ROUTING_READY" 2>/dev/null)" = "$1" ] || return 0
-	start_dnsmasq
+	[ -n "${1:-}" ] && kill -0 "$1" 2>/dev/null && [ "$(cat "$ROUTING_READY" 2>/dev/null)" = "$1" ] || return 0
+	start_dnsmasq "$1"
 }
+
+post_down() (
+	routing_lock || return 1
+	[ -n "${1:-}" ] && [ "$(cat "$ROUTING_READY" 2>/dev/null)" = "$1" ] || return 0
+	log_ports "Mihomo PID $1 exited; cleaning up routing and DNS forwarding."
+	clear_routing
+	restore_dnsmasq
+)
 
 mihomo_post_up() {
 	# A busy TUN can still have the expected name but belong to an old core.
@@ -375,6 +420,7 @@ install_routing() (
 	local ports lan_devs= listen_ifaces= dev family families=-4 ipv6_bypass= ipv6_reject= cn_file= cn_source= acl_mode=all acl_entries= acl_sets= macs= ip4s= ip6s=
 	log_ports "Waiting for routing lock (PID $$)."
 	routing_lock || return 1
+	[ -z "${1:-}" ] || kill -0 "$1" 2>/dev/null || return 1
 	log_ports "Routing lock acquired (PID $$)."
 	config_load mimogate
 	config_get ports config ports ''
@@ -396,18 +442,16 @@ install_routing() (
 		fi
 	fi
 	local panel_enabled panel_port panel_secret quic_reject ipv6_support direct_dns quic_rule=
-	local fakeip_ranges fakeip4= fakeip6= ip4_local_guard= ip6_local_guard=
+	local DNS_PORT FAKEIP4 FAKEIP6 fakeip4= fakeip6= ip4_local_guard= ip6_local_guard= dnsmasq_port
 	load_settings
-	fakeip_ranges="$(detect_fakeip "$CONFIG")"
-	if [ -n "$fakeip_ranges" ]; then
-		fakeip4="${fakeip_ranges%% *}"
-		ip4_local_guard="ip daddr != $fakeip4 "
-		case "$fakeip_ranges" in *' '*)
-			fakeip6="${fakeip_ranges#* }"
-			ip6_local_guard="ip6 daddr != $fakeip6 "
-			;;
-		esac
-	fi
+	inspect_config "$RUNTIME_CONFIG"
+	dnsmasq_port="$(uci -q get 'dhcp.@dnsmasq[0].port')"
+	[ -n "$dnsmasq_port" ] || dnsmasq_port=53
+	case "$dnsmasq_port" in ''|*[!0-9]*) dnsmasq_port=0 ;; esac
+	fakeip4="$FAKEIP4"
+	fakeip6="$FAKEIP6"
+	[ -z "$fakeip4" ] || ip4_local_guard="ip daddr != $fakeip4 "
+	[ -z "$fakeip6" ] || ip6_local_guard="ip6 daddr != $fakeip6 "
 	[ -n "$listen_ifaces" ] || listen_ifaces="$(ubus call network.interface.lan status | jsonfilter -e '@.l3_device')"
 	for dev in $listen_ifaces; do
 		case "$dev" in
@@ -467,7 +511,7 @@ install_routing() (
 					ct direction reply return
 					fib daddr type { local, broadcast, multicast, anycast } return
 					${ip4_local_guard}ip daddr { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4, 240.0.0.0/4 } return
-					${ip6_local_guard}ip6 daddr { ::/128, ::1, fc00::/7, fe80::/10, ff00::/8 } return
+					${ip6_local_guard}ip6 daddr { ::/128, ::1, 2001::/32, fc00::/7, fe80::/10, ff00::/8 } return
 					ip daddr @cn4 counter return
 					ip6 daddr @cn6 counter return
 					$ipv6_reject
@@ -512,6 +556,38 @@ install_routing() (
 		cat <<-EOF
 				}
 		EOF
+		if [ "$DNS_PORT" -ge 1 ] && [ "$DNS_PORT" -le 65535 ] &&
+			[ "$dnsmasq_port" -ge 1 ] && [ "$dnsmasq_port" -le 65535 ]; then
+			cat <<-EOF
+				chain dns_hijack_do {
+					meta nfproto { ipv4, ipv6 } udp dport 53 counter redirect to :$dnsmasq_port
+					meta nfproto { ipv4, ipv6 } tcp dport 53 counter redirect to :$dnsmasq_port
+				}
+				chain dns_hijack {
+					type nat hook prerouting priority dstnat; policy accept;
+					iifname != { $lan_devs } return
+					fib daddr type local return
+					meta l4proto != { tcp, udp } return
+					th dport != 53 return
+			EOF
+			case "$acl_mode" in
+				bypass)
+					case "$acl_sets" in *'set acl_mac '*) printf '\t\tether saddr @acl_mac return\n' ;; esac
+					case "$acl_sets" in *'set acl_ip4 '*) printf '\t\tip saddr @acl_ip4 return\n' ;; esac
+					case "$acl_sets" in *'set acl_ip6 '*) printf '\t\tip6 saddr @acl_ip6 return\n' ;; esac
+					printf '\t\tgoto dns_hijack_do\n'
+					;;
+				proxy)
+					case "$acl_sets" in *'set acl_mac '*) printf '\t\tether saddr @acl_mac goto dns_hijack_do\n' ;; esac
+					case "$acl_sets" in *'set acl_ip4 '*) printf '\t\tip saddr @acl_ip4 goto dns_hijack_do\n' ;; esac
+					case "$acl_sets" in *'set acl_ip6 '*) printf '\t\tip6 saddr @acl_ip6 goto dns_hijack_do\n' ;; esac
+					;;
+				*)
+					printf '\t\tgoto dns_hijack_do\n'
+					;;
+			esac
+			printf '\t}\n'
+		fi
 		if [ "$acl_mode" = proxy ] || { [ "$acl_mode" = bypass ] && case "$acl_sets" in *'set acl_mac '*|*'set acl_ip4 '*) true ;; *) false ;; esac; }; then
 			acl_dns4=1
 		fi
@@ -573,7 +649,7 @@ install_routing() (
 			}
 		EOF
 		[ -z "$cn_file" ] || printf 'include "%s"\n' "$cn_file"
-	} | nft -f - || return 1
+	} | nft -f - 2>>"$LOG_FILE" || return 1
 	[ -z "${1:-}" ] || printf '%s\n' "$1" > "$ROUTING_READY" || return 1
 	trap - EXIT
 	log_ports "Loaded LAN interception ports: $ports."
@@ -703,12 +779,11 @@ restart() {
 }
 
 mihomo_dns_ready() {
-	local pid attempt hex
-	hex="$(printf '%04X' "$DNS_PORT")"
-	log_dnsmasq "Waiting for Mihomo DNS (PID $$)."
+	local dns_port="$1" pid="$2" attempt hex
+	hex="$(printf '%04X' "$dns_port")"
+	log_dnsmasq "Waiting for Mihomo DNS on port $dns_port (PID $$)."
 	for attempt in 1 2 3 4; do
-		pid="$(main_pid)"
-		if [ -n "$pid" ] && [ "$(cat "$ROUTING_READY" 2>/dev/null)" = "$pid" ] &&
+		if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null && [ "$(cat "$ROUTING_READY" 2>/dev/null)" = "$pid" ] &&
 			cat /proc/net/udp /proc/net/udp6 2>/dev/null | awk -v hex=":$hex" '
 			$4 == "07" && ($2 == "0100007F" hex || $2 == "7F000001" hex ||
 			 $2 == "00000000" hex || $2 == "00000000000000000000000000000000" hex) { found = 1 }
@@ -744,7 +819,12 @@ service_started() {
 }
 
 start_dnsmasq() {
-	local section config dir dropin conflict
+	local pid="$1" section config dir dropin conflict DNS_PORT FAKEIP4 FAKEIP6
+	inspect_config "$RUNTIME_CONFIG"
+	if [ "$DNS_PORT" -lt 1 ] || [ "$DNS_PORT" -gt 65535 ]; then
+		log_dnsmasq 'Skipping DNS forwarding: no local Mihomo DNS listener configured.'
+		return 0
+	fi
 	section="$(uci -q show 'dhcp.@dnsmasq[0]' | sed -n '1s/^dhcp\.\([^=]*\)=dnsmasq$/\1/p')"
 	config="/tmp/etc/dnsmasq.conf.$section"
 	dir="$(sed -n 's/^conf-dir=//p' "$config" 2>/dev/null | head -n 1)"
@@ -760,15 +840,24 @@ start_dnsmasq() {
 		log_dnsmasq 'Skipping DNS forwarding: no supported dnsmasq configuration directory.'
 	elif conflict="$(dnsmasq_upstream_conflict "$config" "$dir" "$dropin")" && [ -n "$conflict" ]; then
 		log_dnsmasq "Skipping DNS forwarding: existing upstream in $conflict."
-	elif ! mihomo_dns_ready; then
+	elif ! mihomo_dns_ready "$DNS_PORT" "$pid"; then
 		log_dnsmasq "Skipping DNS forwarding: Mihomo has no local DNS listener on port $DNS_PORT."
-	elif printf '%s\n' no-resolv "server=127.0.0.1#$DNS_PORT" > "$dropin" &&
-		printf '%s\n' "$dropin" > "$DNSMASQ_STATE" &&
-		"$DNSMASQ_INIT" restart; then
-		log_dnsmasq "dnsmasq forwarding enabled on 127.0.0.1:$DNS_PORT."
 	else
-		log_dnsmasq 'Could not enable dnsmasq forwarding. Restoring the original upstream.'
-		restore_dnsmasq
+		(
+			routing_lock || exit 1
+			if [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null || [ "$(cat "$ROUTING_READY" 2>/dev/null)" != "$pid" ]; then
+				log_dnsmasq "Skipping DNS forwarding: Mihomo PID ${pid:-none} is no longer active."
+				exit 0
+			fi
+			if printf '%s\n' no-resolv "server=127.0.0.1#$DNS_PORT" > "$dropin" &&
+				printf '%s\n' "$dropin" > "$DNSMASQ_STATE" &&
+				"$DNSMASQ_INIT" restart; then
+				log_dnsmasq "dnsmasq forwarding enabled on 127.0.0.1:$DNS_PORT."
+			else
+				log_dnsmasq 'Could not enable dnsmasq forwarding. Restoring the original upstream.'
+				restore_dnsmasq
+			fi
+		)
 	fi
 	return 0
 }
@@ -776,8 +865,18 @@ start_dnsmasq() {
 stop_service() {
 	case "${action:-}" in
 		stop|restart|reload|shutdown)
-			rm -f "$BOOT_WAN_PENDING"
-			stop_routing
+			rm -f "$BOOT_WAN_PENDING" "$RUNTIME_CONFIG"
+			(
+				routing_lock || exit 1
+				clear_routing
+				restore_dnsmasq
+			)
+			;;
+		*)
+			(
+				routing_lock || exit 1
+				restore_dnsmasq
+			)
 			;;
 	esac
 	if [ "${action:-}" = stop ]; then
@@ -786,7 +885,6 @@ stop_service() {
 			: > "$UPGRADE_RUNNING" || logger -t mimogate 'Could not record running state for package upgrade.'
 		fi
 	fi
-	restore_dnsmasq
 	if [ "${action:-}" = stop ]; then
 		: > "$LOG_FILE" 2>/dev/null
 		: > "$MIHOMO_LOG_FILE" 2>/dev/null

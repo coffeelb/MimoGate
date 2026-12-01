@@ -1,3 +1,5 @@
+# source: MetaCubeX/meta-rules-dat (geoip/cn.list)
+# updated: 2026-11-23
 table inet mimogate {
 	set cn4 {
 		type ipv4_addr

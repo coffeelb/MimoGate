@@ -152,8 +152,11 @@ return view.extend({
 				E('span', { 'class': 'mimogate-text ' + cls }, text)
 			]);
 			const cnTime = st.cn_cached && st.cn_mtime ? formatMtime(st.cn_mtime) : '';
-			dom.content(barCnEl, cnTime ? '%s · %s'.format(_('Cached'), cnTime.slice(5)) : _('Bundled snapshot'));
-			dom.content(cnStateEl, cnTime ? '%s · %s'.format(_('Cached'), cnTime) : _('Bundled snapshot'));
+			const bundledLabel = st.cn_bundled_date
+				? '%s · %s'.format(_('Bundled'), st.cn_bundled_date)
+				: _('Bundled snapshot');
+			dom.content(barCnEl, cnTime ? '%s · %s'.format(_('Cached'), cnTime.slice(5)) : bundledLabel);
+			dom.content(cnStateEl, cnTime ? '%s · %s'.format(_('Cached'), cnTime) : bundledLabel);
 		};
 
 		const syncStatus = () => {
@@ -277,7 +280,7 @@ return view.extend({
 		for (const iface of ifaces || []) {
 			const dev = iface?.l3_device || iface?.device;
 			const name = iface?.interface || '';
-			if (!dev || seenDevs.has(dev) || dev === 'lo' || dev === 'mimogate0' ||
+			if (!dev || seenDevs.has(dev) || dev === 'lo' || dev === 'mimogate0' || dev === 'singgate0' ||
 			    name === 'loopback' || /^wan/i.test(name) ||
 			    (iface?.route || []).some(r => r?.mask === 0))
 				continue;

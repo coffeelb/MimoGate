@@ -81,7 +81,6 @@ rule-providers:
     interval: 86400
 
 rules:
-  - DOMAIN-SUFFIX,browserleaks.com,main-out
   - RULE-SET,cn_domain,DIRECT
   - RULE-SET,cn_ip,DIRECT
   - MATCH,main-out

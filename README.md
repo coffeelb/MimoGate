@@ -12,7 +12,7 @@ Instead of bloated form-based node and rule generators, it focuses on **service 
 ## Highlights & Features
 
 - **Minimal & Non-Intrusive Raw YAML**
-  - Merges your configuration via YAML anchors at startup to generate a separate runtime file (`/var/run/mimogate.yaml`), automatically injecting the TUN device, routing mark, and panel settings without modifying your saved YAML.
+  - Merges your configuration via YAML anchors at startup to generate a separate runtime file (`/var/run/mimogate/mimogate.yaml`), automatically injecting the TUN device, routing mark, and panel settings without modifying your saved YAML.
 
 - **Dedicated nftables Transparent Proxy & Kernel-Level Split Routing**
   - Manages its own `table inet mimogate` firewall rules and policy routing without relying on Mihomo's `auto-route` / `auto-redirect`, keeping rules clean and predictable.

@@ -70,6 +70,9 @@ msgstr "中国大陆 IP"
 msgid "Cached"
 msgstr "缓存"
 
+msgid "Bundled"
+msgstr "内置"
+
 msgid "Bundled snapshot"
 msgstr "初始数据"
 
