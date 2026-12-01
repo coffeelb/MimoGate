@@ -84,7 +84,7 @@ return view.extend({
 					await uci.load('mimogate');
 					if (uci.get('mimogate', 'config', 'enabled') === '1') {
 						const st = await L.resolveDefault(getStatus(), null);
-						if (!st?.running) {
+						if (!st?.pid) {
 							for (const action of [ 'start', 'enable' ]) {
 								const res = await serviceAction(action);
 								if (!res?.ok)

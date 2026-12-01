@@ -702,7 +702,6 @@ start_service() {
 	if [ "$(wan_link_state)" = false ]; then
 		log_ports 'WAN interface is down; deferring Mihomo startup until WAN is online.'
 		: > "$BOOT_WAN_PENDING"
-		defer_wan=1
 		start_failed=
 		return 0
 	fi
@@ -808,6 +807,7 @@ dnsmasq_upstream_conflict() {
 
 service_started() {
 	[ -z "${start_failed:-}" ] || return 1
+	[ ! -f "$BOOT_WAN_PENDING" ] || wan_online
 }
 
 start_dnsmasq() {
@@ -914,6 +914,6 @@ reload_service() {
 service_triggers() {
 	procd_add_reload_trigger "mimogate"
 	[ -z "${start_failed:-}" ] || return 0
-	[ "${defer_wan:-}" = 1 ] || return 0
+	[ -f "$BOOT_WAN_PENDING" ] || return 0
 	procd_add_interface_trigger "interface.update" wan /etc/init.d/mimogate wan_online
 }
