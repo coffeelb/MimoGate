@@ -206,7 +206,7 @@ return view.extend({
 		};
 
 		const s = m.section(form.NamedSection, 'config', 'mimogate');
-		s.tab('general', _('Settings'));
+		s.tab('general', _('Basic settings'));
 		s.tab('access', _('Access control'));
 
 		let o;
@@ -234,26 +234,26 @@ return view.extend({
 			uci.set('mimogate', section_id, 'ports', ports.join(', '));
 		};
 
-		o = s.taboption('general', form.Flag, 'panel_enabled', _('Enable panel'),
+		o = s.taboption('general', form.Flag, 'panel_enabled', _('Dashboard'),
 			_('Dashboard assets are downloaded automatically on first use.'));
 		o.rmempty = false;
 
-		o = s.taboption('general', form.Value, 'panel_port', _('Panel port'));
+		o = s.taboption('general', form.Value, 'panel_port', _('Listen port'));
 		o.datatype = 'port';
 		o.placeholder = '9090';
 		o.rmempty = false;
 		o.retain = true;
 		o.depends('panel_enabled', '1');
 
-		o = s.taboption('general', form.Value, 'panel_secret', _('Panel secret'),
+		o = s.taboption('general', form.Value, 'panel_secret', _('Access secret'),
 			_('Used to authenticate panel API access. It is recommended to set a custom secret instead of the default.'));
 		o.password = true;
 		o.retain = true;
 		o.depends('panel_enabled', '1');
 
-		o = s.taboption('general', form.Button, '_open_panel', _('Open Panel'));
+		o = s.taboption('general', form.Button, '_open_panel', _('Web UI'));
 		o.inputstyle = 'action';
-		o.inputtitle = _('Open Zashboard');
+		o.inputtitle = _('Open', 'Dashboard');
 		o.depends('panel_enabled', '1');
 		o.onclick = function(ev, section_id) {
 			const port = (this.section.formvalue(section_id, 'panel_port') || '9090').trim();
@@ -293,7 +293,7 @@ return view.extend({
 		o.optional = false;
 		o.rmempty = false;
 
-		o = s.taboption('access', form.ListValue, 'acl_mode', _('Access control mode'),
+		o = s.taboption('access', form.ListValue, 'acl_mode', _('Control mode'),
 			_('Control which LAN devices use Mihomo by MAC, IPv4, IPv6, or CIDR.'));
 		o.value('all', _('All LAN devices'));
 		o.value('bypass', _('Bypass listed devices'));

@@ -151,8 +151,11 @@ msgstr "仅列表内设备走代理"
 msgid "Control which LAN devices use Mihomo by MAC, IPv4, IPv6, or CIDR."
 msgstr "按 MAC、IPv4、IPv6 或 CIDR 控制局域网设备是否走 Mihomo（推荐优先选 MAC 可同时覆盖 IPv4/IPv6）。"
 
-msgid "Settings"
-msgstr "设置"
+msgid "General"
+msgstr "常规"
+
+msgid "Basic settings"
+msgstr "基础设置"
 
 msgid "Config"
 msgstr "配置"
@@ -172,8 +175,8 @@ msgstr "监听接口"
 msgid "Select LAN/VLAN interfaces to proxy."
 msgstr "选择需要代理的 LAN/VLAN 接口。"
 
-msgid "Access control mode"
-msgstr "访问控制模式"
+msgid "Control mode"
+msgstr "控制模式"
 
 msgid "MAC addresses"
 msgstr "MAC 地址"
@@ -206,8 +209,8 @@ msgstr "通过"
 msgid "failed"
 msgstr "失败"
 
-msgid "MimoGate Logs"
-msgstr "MimoGate 日志"
+msgid "Runtime logs"
+msgstr "运行日志"
 
 msgid "MimoGate log"
 msgstr "MimoGate 日志"
@@ -236,26 +239,27 @@ msgstr "已启用"
 msgid "Disabled"
 msgstr "已禁用"
 
-msgid "Enable panel"
-msgstr "启用面板"
+msgid "Dashboard"
+msgstr "控制面板"
 
 msgid "Dashboard assets are downloaded automatically on first use."
 msgstr "首次使用时自动下载面板资源。"
 
-msgid "Panel port"
-msgstr "面板端口"
+msgid "Listen port"
+msgstr "监听端口"
 
-msgid "Panel secret"
-msgstr "面板密钥"
+msgid "Access secret"
+msgstr "访问密钥"
 
 msgid "Used to authenticate panel API access. It is recommended to set a custom secret instead of the default."
 msgstr "用于验证面板 API 访问，建议修改为自定义密钥。"
 
-msgid "Open Panel"
-msgstr "打开面板"
+msgid "Web UI"
+msgstr "网页入口"
 
-msgid "Open Zashboard"
-msgstr "打开 Zashboard"
+msgctxt "Dashboard"
+msgid "Open"
+msgstr "点击打开"
 
 msgid "Reject QUIC"
 msgstr "拒绝 QUIC"
@@ -270,7 +274,7 @@ msgid "Routing ports"
 msgstr "路由端口"
 
 msgid "Flexibly handle IPv6 traffic together with your configuration."
-msgstr "配合配置文件灵活接管 IPv6 流量。"
+msgstr "结合配置文件灵活接管 IPv6 流量。"
 
 msgid "Checking..."
 msgstr "检测中..."
