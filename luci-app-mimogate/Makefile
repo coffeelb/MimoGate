@@ -5,14 +5,14 @@
 
 include $(TOPDIR)/rules.mk
 
-PKG_VERSION:=0.1.3
-PKG_RELEASE:=6
+PKG_VERSION:=0.1.4
+PKG_RELEASE:=1
 PKG_LICENSE:=GPL-3.0-only
 PKG_LICENSE_FILES:=LICENSE
 PKG_PO_VERSION:=$(PKG_VERSION)-r$(PKG_RELEASE)
 
 LUCI_TITLE:=MimoGate - minimal Mihomo service control and YAML config editor
-LUCI_DEPENDS:=+luci-base +luci-app-firewall +mihomo +kmod-tun +firewall4 +ca-bundle
+LUCI_DEPENDS:=+luci-base +luci-app-firewall +mihomo +kmod-tun +kmod-nft-tproxy +firewall4 +ca-bundle
 LUCI_PKGARCH:=all
 
 include $(TOPDIR)/feeds/luci/luci.mk

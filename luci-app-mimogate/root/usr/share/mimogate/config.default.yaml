@@ -1,6 +1,8 @@
 mode: rule
 log-level: warning
+allow-lan: true
 ipv6: true
+tproxy-port: 7893
 
 proxies:
   - name: main-out
@@ -12,25 +14,6 @@ proxies:
     down: "80 Mbps"
     sni: example.com
     skip-cert-verify: false
-
-tun:
-  enable: true
-  stack: mips
-  gso: true
-  gso-max-size: 65536
-  auto-route: true
-  auto-redirect: true
-  auto-detect-interface: true
-  dns-hijack:
-    - any:53
-    - tcp://any:53
-  route-exclude-address:
-    - 10.0.0.0/8
-    - 172.16.0.0/12
-    - 192.168.0.0/16
-    - 169.254.0.0/16
-    - "fc00::/7"
-    - "fe80::/10"
 
 dns:
   enable: true

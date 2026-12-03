@@ -1,1 +1,2 @@
 iifname "mimogate0" meta l4proto tcp counter accept comment "mimogate tunnel input"
+meta mark & 0x40000000 != 0 meta l4proto { tcp, udp } counter accept comment "mimogate tproxy input"
