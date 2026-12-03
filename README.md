@@ -12,12 +12,12 @@ Instead of bloated form-based node and rule generators, it focuses on **service 
 ## Highlights & Features
 
 - **Minimal & Non-Intrusive Raw YAML**
-  - Merges your configuration via YAML anchors at startup to generate a separate runtime file (`/var/run/mimogate/mimogate.yaml`), automatically injecting the TUN device, routing mark, and panel settings without modifying your saved YAML.
+  - Merges your configuration via YAML anchors at startup to generate a separate runtime file (`/var/run/mimogate/mimogate.yaml`), automatically detecting **TProxy** (default) or **TUN** mode and injecting the routing mark, inbound settings, and panel settings without modifying your saved YAML.
 
 - **Dedicated nftables Transparent Proxy & Kernel-Level Split Routing**
-  - Manages its own `table inet mimogate` firewall rules and policy routing without relying on Mihomo's `auto-route` / `auto-redirect`, keeping rules clean and predictable.
+  - Supports automatic **TProxy** (TCP + UDP on `tproxy-port`, default) and **TUN** (`mimogate0`) dual-mode transparent proxying, managing its own `table inet mimogate` firewall rules and policy routing without relying on Mihomo's `auto-route` / `auto-redirect`.
   - **Kernel-Level Mainland China IP Bypass**: Ships with a bundled mainland China IPv4/IPv6 CIDR dataset (`cn.nft`) that bypasses Mihomo directly in nftables to significantly reduce core load. Supports one-click online updates in LuCI, validated with `nft -c` before caching.
-  - **Selective Port Interception**: Only intercepts common ports by default (`53, 80, 443, 853, 3478, 3479, 5222, 5349, 8443, 19302, 19305`) while bypassing all other ports, keeping bulk traffic away from the proxy core. The port list can be customized in LuCI Settings and applied via Save & Apply. When `dns.enhanced-mode: fake-ip` is configured in `config.yaml`, MimoGate automatically detects the fake-ip IPv4/IPv6 ranges and routes them to the proxy regardless of port.
+  - **Selective Port Interception**: Only intercepts common ports by default (`53, 80, 443, 853, 3478, 3479, 5222, 5349, 8443, 19302, 19305`) while bypassing all other ports, keeping bulk traffic away from the proxy core. The port list can be customized in LuCI General settings and applied via Save & Apply. When `dns.enhanced-mode: fake-ip` is configured in `config.yaml`, MimoGate automatically detects the fake-ip IPv4/IPv6 ranges and routes them to the proxy regardless of port.
   - **Smart Local & Forwarded Traffic Bypass**: Automatically bypasses private/reserved addresses and inbound port forwards (DNAT). Supports intercepting router-originated traffic while exempting DHCPv4/DHCPv6 and allowing bypass via packet mark `0x20000000` (e.g., for router-based VPN clients like WireGuard).
 
 - **LAN Access Control (ACL) & Direct DNS Bypass**
@@ -27,14 +27,14 @@ Instead of bloated form-based node and rule generators, it focuses on **service 
   - For bypassed LAN devices, automatically DNATs their router-bound IPv4 DNS queries (port 53) to a direct DNS server (`223.5.5.5` by default; customizable via UCI `mimogate.config.direct_dns`) and rejects router-bound IPv6 DNS queries so dual-stack clients immediately fall back to direct IPv4 DNS without hitting Mihomo DNS (note: local `.lan` hostnames are not resolved by `dnsmasq` for bypassed devices).
 
 - **Reliable Lifecycle Management**
-  - Strictly synchronizes TUN and routing/firewall states using Mihomo's `-post-up` and `-post-down` hooks, automatically cleaning up rules on stop or unexpected exit to prevent stale routes.
+  - Strictly synchronizes TProxy/TUN and routing/firewall states using Mihomo's `-post-up` and `-post-down` hooks, automatically cleaning up rules and restoring `dnsmasq` on stop or unexpected exit.
 
 - **Integrated Zashboard Web UI**
-  - One-click toggle in Settings for the Mihomo External Controller API and [Zashboard](https://github.com/Zephyruso/zashboard) dashboard (disabled by default; automatically downloads the latest release assets on first use), with customizable port, secret (with reveal/hide toggle), and a quick-launch button.
-  - Managed solely through the Settings page without touching `config.yaml`.
+  - One-click toggle in General settings for the Mihomo External Controller API and [Zashboard](https://github.com/Zephyruso/zashboard) dashboard (disabled by default; automatically downloads the latest release assets on first use), with customizable port, secret (with reveal/hide toggle), and a quick-launch button.
+  - Managed solely through the General page without touching `config.yaml`.
 
 - **Clean & Intuitive LuCI Experience (Inspired by HomeProxy)**
-  - Organized into three pages: **Settings** (live status bar + Settings / Access control tabs), **Config** (raw YAML editor + validation + Load default config), and **Logs** (Baidu/Google connectivity check + tabbed **MimoGate log** and **Mihomo log** viewer).
+  - Organized into three pages: **General** (live status bar + Basic settings / Access control tabs), **Config** (raw YAML editor + validation + Load default config), and **Logs** (Baidu/Google connectivity check + tabbed **MimoGate log** and **Mihomo log** viewer).
   - Supports English and Simplified Chinese (`zh_Hans`) as well as OpenWrt dark mode. All RPC methods enforce an OpenWrt `root` administrator session.
 
 ---
@@ -43,7 +43,7 @@ Instead of bloated form-based node and rule generators, it focuses on **service 
 
 ```text
 .
-├── luci-app-mimogate/   # MimoGate LuCI app (depends on luci-base, mihomo, kmod-tun, firewall4, ca-bundle)
+├── luci-app-mimogate/   # MimoGate LuCI app (depends on luci-base, luci-app-firewall, mihomo, kmod-tun, kmod-nft-tproxy, firewall4, ca-bundle)
 └── mihomo-meta/         # OpenWrt package for Mihomo core (MetaCubeX/mihomo, built with with_gvisor)
 ```
 
@@ -51,7 +51,7 @@ Instead of bloated form-based node and rule generators, it focuses on **service 
 
 ## Build & Installation
 
-Designed for OpenWrt / ImmortalWrt firmware using `firewall4` (`nftables`), recommended OpenWrt 23.05+ / 24.10+.
+Designed for OpenWrt / ImmortalWrt firmware using `firewall4` (`nftables`), recommended OpenWrt 23.05+ / 24.10+ / 25.12+.
 
 Clone this repository into your OpenWrt source tree under `package/` (or include it as a custom feed):
 
@@ -76,20 +76,39 @@ make package/mimogate/luci-app-mimogate/compile V=s
 ## Quick Start
 
 1. Log in to OpenWrt LuCI and navigate to **Services -> MimoGate -> Config**.
-2. Click **Load default config** or paste your own Mihomo YAML configuration (must be a single YAML document with a top-level block `tun:` section and DNS listening on `127.0.0.1:1053`), update your proxy nodes, then click **Check** and **Save**.
-3. Go to the **Settings** page, check **Proxy switch**, and click **Save & Apply** to start the service.
+2. Click **Load default config** (uses **TProxy** TCP+UDP on port `7893` by default, or paste your own Mihomo YAML configuration with either a top-level `tproxy-port` or `tun:` section), update your proxy nodes, then click **Check** and **Save**.
+3. Go to the **General** page, enable **Proxy switch**, and click **Save & Apply** to start the service.
 4. Use the **Logs** page to run connectivity checks and monitor **MimoGate log** and **Mihomo log** in real time.
+
+### Switching to TUN Mode (Optional)
+
+MimoGate defaults to **TProxy (TCP + UDP)** for lower CPU usage and higher throughput. If you prefer **TUN** mode, remove `tproxy-port: 7893` from `config.yaml`, paste the following `tun:` block, and click **Save & Apply** (MimoGate will automatically switch firewall rules and policy routing to `mimogate0`):
+
+```yaml
+tun:
+  enable: true
+  stack: mips
+  gso: true
+  gso-max-size: 65536
+  auto-route: false
+  auto-redirect: false
+  auto-detect-interface: true
+  dns-hijack:
+    - any:53
+    - tcp://any:53
+```
 
 ---
 
 ## Technical Notes & Reserved Values
 
 - **Core Requirement**: Requires a Mihomo binary with `-post-up` and `-post-down` support.
-- **Configuration Limits**: The web editor supports single-document YAML files up to `48 KiB`. TUN route selection options in the original YAML (such as `auto-route`, `auto-redirect`, and `route-exclude-address`) do not control MimoGate's nftables rules; at runtime MimoGate manages the `mimogate0` interface directly.
+- **Configuration Limits**: The web editor supports single-document YAML files up to `48 KiB`. Configure either `tproxy-port` or an enabled `tun:` block (not both). TUN route selection options in the original YAML (such as `auto-route`, `auto-redirect`, and `route-exclude-address`) do not control MimoGate's nftables rules.
 - **Reserved System Values**: MimoGate uses route table and policy routing priority `10900`, packet mark bits `0x40000000` and `0x20000000`, and `firewall4`'s automatic includes. Please avoid conflicts with other custom firewall scripts.
 - **Key Paths**:
   - Config files (preserved across `sysupgrade`): `/etc/config/mimogate`, `/etc/mimogate/config.yaml`
   - Mainland China IP cache: `/etc/mimogate/cn.nft` (bundled snapshot at `/usr/share/mimogate/cn.nft`)
+  - Runtime config: `/var/run/mimogate/mimogate.yaml`
   - Runtime logs: `/var/log/mimogate/mimogate.log`, `/var/log/mimogate/mihomo.log`
 
 ### Firewall IPv6 Behavior

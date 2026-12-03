@@ -1,12 +1,32 @@
 minimal LuCI app for Mihomo: service control + raw YAML config editor
 
-## Firewall and TUN
+## Firewall, TProxy, and TUN
 
 MimoGate uses its own nftables table and policy routes. Use Mihomo with
-`-post-up` and `-post-down` support and a single YAML document with a
-top-level block `tun:` section. The app keeps the saved YAML and generates
-a runtime copy with interface `mimogate0`, auto-route and auto-redirect
-disabled, and a mark for Mihomo's outbound sockets.
+`-post-up` and `-post-down` support and a single YAML document containing either
+a top-level `tproxy-port` (default in `config.default.yaml`, TCP+UDP on port
+`7893`) or an enabled `tun:` section (not both). MimoGate automatically detects
+the mode and configures nftables and policy routing accordingly (`tproxy to
+:<port>` + `local default dev lo` for TProxy, `mimogate0` for TUN). The app
+keeps the saved YAML intact and generates a runtime copy at
+`/var/run/mimogate/mimogate.yaml` with `routing-mark` set to `0x20000000`.
+
+To switch from the default `tproxy-port` to `tun`, remove `tproxy-port: 7893`
+and paste:
+
+```yaml
+tun:
+  enable: true
+  stack: mips
+  gso: true
+  gso-max-size: 65536
+  auto-route: false
+  auto-redirect: false
+  auto-detect-interface: true
+  dns-hijack:
+    - any:53
+    - tcp://any:53
+```
 
 The `ports` list in `/etc/config/mimogate` selects LAN TCP/UDP ports. Router-originated TCP/UDP
 is also eligible for interception (DHCPv4/DHCPv6 client traffic is exempted;
