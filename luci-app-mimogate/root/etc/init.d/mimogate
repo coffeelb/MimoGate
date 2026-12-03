@@ -1,6 +1,8 @@
 #!/bin/sh /etc/rc.common
 
-UPGRADE_RUNNING=/var/run/mimogate-upgrade-running
+RUN_DIR=/var/run/mimogate
+UPGRADE_RUNNING="$RUN_DIR/upgrade-running"
+LEGACY_UPGRADE_RUNNING=/var/run/mimogate-upgrade-running
 opkg_upgrade=
 [ "${PKG_ROOT+x}" ] && [ "${PKG_UPGRADE:-}" = 1 ] &&
 	[ -z "${APK_SCRIPT:-}" ] && opkg_upgrade=1
@@ -10,8 +12,8 @@ case "${action:-}" in
 	start)
 		[ -z "${IPKG_INSTROOT:-}" ] || exit 0
 		if [ "${PKG_ROOT+x}" ] || [ "${pkgname:-}" = "luci-app-mimogate" ]; then
-			[ "$opkg_upgrade" ] && [ -f "$UPGRADE_RUNNING" ] || exit 0
-			rm -f "$UPGRADE_RUNNING" || exit 1
+			[ "$opkg_upgrade" ] && { [ -f "$UPGRADE_RUNNING" ] || [ -f "$LEGACY_UPGRADE_RUNNING" ]; } || exit 0
+			rm -f "$UPGRADE_RUNNING" "$LEGACY_UPGRADE_RUNNING" || exit 1
 		fi
 		case "${APK_SCRIPT:-}" in
 			post-install|post-upgrade) exit 0 ;;
@@ -43,15 +45,14 @@ LOG_FILE="$LOG_DIR/mimogate.log"
 MIHOMO_LOG_FILE="$LOG_DIR/mihomo.log"
 DIRECT_DNS4=223.5.5.5
 DNSMASQ_INIT=/etc/init.d/dnsmasq
-DNSMASQ_STATE=/var/run/mimogate-dnsmasq
+DNSMASQ_STATE="$RUN_DIR/dnsmasq"
 TUN_DEVICE=mimogate0
 ROUTE_TABLE=10900
 TUN_MARK=0x40000000
 CORE_MARK=0x20000000
-RUN_DIR=/var/run/mimogate
 RUNTIME_CONFIG="$RUN_DIR/mimogate.yaml"
-ROUTING_READY=/var/run/mimogate-routing.pid
-BOOT_WAN_PENDING=/var/run/mimogate-boot-wan
+ROUTING_READY="$RUN_DIR/routing.pid"
+BOOT_WAN_PENDING="$RUN_DIR/boot-wan"
 ROUTING_UP='. /etc/init.d/mimogate; mihomo_post_up "$PPID"'
 ROUTING_DOWN='[ ! -r /etc/init.d/mimogate ] || { . /etc/init.d/mimogate; post_down "$PPID"; }'
 CN_CACHE="$WORKDIR/cn.nft"
@@ -451,7 +452,7 @@ stop_routing() (
 
 clear_routing() {
 	local family
-	rm -f "$ROUTING_READY"
+	rm -f "$ROUTING_READY" /var/run/mimogate-routing.pid
 	nft delete table inet mimogate 2>/dev/null
 	for family in -4 -6; do
 		ip "$family" rule del pref "$ROUTE_TABLE" fwmark "$TUN_MARK/$TUN_MARK" lookup "$ROUTE_TABLE" 2>/dev/null
@@ -817,7 +818,7 @@ install_routing() (
 		EOF
 		[ -z "$cn_file" ] || printf 'include "%s"\n' "$cn_file"
 	} | nft -f - 2>>"$LOG_FILE" || return 1
-	[ -z "${1:-}" ] || printf '%s\n' "$1" > "$ROUTING_READY" || return 1
+	[ -z "${1:-}" ] || { prepare_run_dir && printf '%s\n' "$1" > "$ROUTING_READY"; } || return 1
 	trap - EXIT
 	log_ports "Loaded LAN interception ports ($PROXY_MODE): $ports."
 	[ -z "$fakeip4" ] && [ -z "$fakeip6" ] || log_ports "Detected fake-ip mode; bypassing port filter for ${fakeip4:+$fakeip4}${fakeip4:+${fakeip6:+ and }}${fakeip6:+$fakeip6}."
@@ -860,11 +861,11 @@ start_service() {
 	[ "$enabled" = 1 ] || return 0
 
 	start_failed=1
-	rm -f "$BOOT_WAN_PENDING"
+	rm -f "$BOOT_WAN_PENDING" /var/run/mimogate-boot-wan
 	prepare_log && : > "$LOG_FILE" && : > "$MIHOMO_LOG_FILE" || return 1
 	if [ "$(wan_link_state)" = false ]; then
 		log_ports 'WAN interface is down; deferring Mihomo startup until WAN is online.'
-		: > "$BOOT_WAN_PENDING"
+		prepare_run_dir && : > "$BOOT_WAN_PENDING" || return 1
 		start_failed=
 		return 0
 	fi
@@ -1005,7 +1006,7 @@ start_dnsmasq() {
 				log_dnsmasq "Skipping DNS forwarding: Mihomo PID ${pid:-none} is no longer active."
 				exit 0
 			fi
-			if printf '%s\n' no-resolv "server=127.0.0.1#$DNS_PORT" > "$dropin" &&
+			if prepare_run_dir && printf '%s\n' no-resolv "server=127.0.0.1#$DNS_PORT" > "$dropin" &&
 				printf '%s\n' "$dropin" > "$DNSMASQ_STATE" &&
 				"$DNSMASQ_INIT" restart; then
 				log_dnsmasq "dnsmasq forwarding enabled on 127.0.0.1:$DNS_PORT."
@@ -1021,7 +1022,7 @@ start_dnsmasq() {
 stop_service() {
 	case "${action:-}" in
 		stop|restart|reload|shutdown)
-			rm -f "$BOOT_WAN_PENDING" "$RUNTIME_CONFIG"
+			rm -f "$BOOT_WAN_PENDING" "$RUNTIME_CONFIG" /var/run/mimogate-boot-wan
 			(
 				routing_lock || exit 1
 				clear_routing
@@ -1036,9 +1037,9 @@ stop_service() {
 			;;
 	esac
 	if [ "${action:-}" = stop ]; then
-		rm -f "$UPGRADE_RUNNING"
+		rm -f "$UPGRADE_RUNNING" "$LEGACY_UPGRADE_RUNNING"
 		if [ "$opkg_upgrade" ] && procd_running mimogate main; then
-			: > "$UPGRADE_RUNNING" || logger -t mimogate 'Could not record running state for package upgrade.'
+			{ prepare_run_dir && : > "$UPGRADE_RUNNING"; } || logger -t mimogate 'Could not record running state for package upgrade.'
 		fi
 	fi
 	if [ "${action:-}" = stop ]; then
@@ -1048,14 +1049,15 @@ stop_service() {
 }
 
 restore_dnsmasq() {
-	local dropin
-	dropin="$(cat "$DNSMASQ_STATE" 2>/dev/null)" || return 0
+	local state="$DNSMASQ_STATE" dropin
+	[ -f "$state" ] || state=/var/run/mimogate-dnsmasq
+	dropin="$(cat "$state" 2>/dev/null)" || return 0
 	case "$dropin" in
 		/tmp/*/mimogate.conf) ;;
 		*) return 1 ;;
 	esac
 	if rm -f "$dropin" && "$DNSMASQ_INIT" restart; then
-		rm -f "$DNSMASQ_STATE"
+		rm -f "$DNSMASQ_STATE" /var/run/mimogate-dnsmasq
 		log_dnsmasq 'Original dnsmasq upstream restored.'
 	else
 		log_dnsmasq 'Could not restore the original dnsmasq upstream.'
