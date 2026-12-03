@@ -115,12 +115,12 @@ tun:
 
 MimoGate does not override `ipv6` or `dns.ipv6` in `config.yaml`. The **IPv6 support** switch in LuCI operates purely in nftables and policy routing:
 
-| `ipv6` in `config.yaml` | LuCI **IPv6 support** | Effective Behavior |
+| LuCI **IPv6 support** | `ipv6` in `config.yaml` | Effective Behavior |
 | :---: | :---: | :--- |
-| **`true`** | **Enabled** | **Full dual-stack proxy**: Both Mihomo and the firewall handle IPv6 (mainland China IPv6 still goes direct via `@cn6`). |
-| **`true`** | **Disabled** | **IPv4 proxy with instant fallback**: Mihomo can still use IPv6 itself (e.g., IPv6 proxy nodes / upstream DNS); mainland China IPv6 stays direct, while proxied overseas IPv6 is rejected in the firewall so clients immediately fall back to IPv4 via the proxy. |
-| **`false` (or omitted)** | **Enabled** | **`config.yaml` takes effect**: Mihomo disables IPv6 (`mimogate0` has no global IPv6 address); the firewall detects this, skips IPv6 policy routing, bypasses IPv6, and logs a reminder without breaking connectivity. |
-| **`false` (or omitted)** | **Disabled** | **IPv4-only proxy**: Mihomo disables IPv6, and the firewall rejects proxied overseas IPv6 (preventing leaks or stalls even if `dns.ipv6` is still enabled) while keeping mainland China IPv6 direct. |
+| **Enabled** | **`true`** | **Full dual-stack proxy**: Both Mihomo and the firewall handle IPv6 (mainland China IPv6 still goes direct via `@cn6`). |
+| **Disabled** | **`true`** | **IPv4 proxy with instant fallback**: Mihomo can still use IPv6 itself (e.g., IPv6 proxy nodes / upstream DNS); mainland China IPv6 stays direct, while proxied overseas IPv6 is rejected in the firewall so clients immediately fall back to IPv4 via the proxy. |
+| **Enabled** | **`false` (or omitted)** | **`config.yaml` takes effect**: Mihomo disables IPv6 (`mimogate0` has no global IPv6 address); the firewall detects this, skips IPv6 policy routing, bypasses IPv6, and logs a reminder without breaking connectivity. |
+| **Disabled** | **`false` (or omitted)** | **IPv4-only proxy**: Mihomo disables IPv6, and the firewall rejects proxied overseas IPv6 (preventing leaks or stalls even if `dns.ipv6` is still enabled) while keeping mainland China IPv6 direct. |
 
 ---
 
