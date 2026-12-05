@@ -147,10 +147,12 @@ return view.extend({
 					const st = await getStatus();
 					if (!st?.ok)
 						throw new Error(errorText(st));
-					if (st.running) {
-						const restartRes = await serviceAction('restart');
-						if (!restartRes?.ok)
-							throw new Error(errorText(restartRes));
+					const actions = (st.running || st.pid) ? [ 'restart' ]
+						: st.enabled ? [ 'start', 'enable' ] : [];
+					for (const action of actions) {
+						const actionRes = await serviceAction(action);
+						if (!actionRes?.ok)
+							throw new Error(errorText(actionRes));
 					}
 				}
 				catch (e) {
