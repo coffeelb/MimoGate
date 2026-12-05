@@ -410,11 +410,12 @@ validate_cn_nft() {
 
 update_cn() (
 	umask 077
-	local raw staged
-	mkdir -p "$WORKDIR" || return 1
-	raw="$(mktemp "$WORKDIR/.cn-raw.XXXXXX")" || return 1
-	staged="$(mktemp "$WORKDIR/.cn.XXXXXX")" || { rm -f "$raw"; return 1; }
-	trap 'rm -f "$raw" "$staged"' EXIT
+	local tmp_dir raw staged current target_tmp=
+	prepare_run_dir || return 1
+	tmp_dir="$(mktemp -d "$RUN_DIR/.cn-upd.XXXXXX")" || return 1
+	trap 'rm -rf "$tmp_dir"; [ -z "$target_tmp" ] || rm -f "$target_tmp"' EXIT
+	raw="$tmp_dir/cn.list"
+	staged="$tmp_dir/cn.nft"
 	if ! uclient-fetch -q -T 15 -O "$raw" "$CN_URL"; then
 		log_ports 'Could not download mainland China addresses.'
 		echo 'Could not download mainland China addresses.' >&2
@@ -425,12 +426,15 @@ update_cn() (
 		echo 'Downloaded mainland China address list is invalid.' >&2
 		return 1
 	fi
-	if [ -f "$CN_CACHE" ] && cmp -s "$staged" "$CN_CACHE"; then
-		log_ports 'Mainland China address cache is already up to date.'
+	current="$CN_CACHE"
+	[ -s "$current" ] || current="$CN_DEFAULT"
+	if [ -s "$current" ] && sed '/^#/d' "$staged" > "$tmp_dir/new" && sed '/^#/d' "$current" > "$tmp_dir/cur" && cmp -s "$tmp_dir/new" "$tmp_dir/cur"; then
+		log_ports 'Mainland China address list is already up to date.'
 		printf '%s\n' unchanged
 		return 0
 	fi
-	if mv -f "$staged" "$CN_CACHE"; then
+	if mkdir -p "$WORKDIR" && target_tmp="$(mktemp "$WORKDIR/.cn.XXXXXX")" && cp "$staged" "$target_tmp" && mv -f "$target_tmp" "$CN_CACHE"; then
+		target_tmp=
 		log_ports 'Saved mainland China address cache. Restart MimoGate to apply it.'
 		printf '%s\n' updated
 	else
