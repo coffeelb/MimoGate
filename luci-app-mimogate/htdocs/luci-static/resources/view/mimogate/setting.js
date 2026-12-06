@@ -80,16 +80,12 @@ return view.extend({
 			this._onApplied = async () => {
 				this._onApplied = null;
 				try {
-					uci.unload('mimogate');
-					await uci.load('mimogate');
-					if (uci.get('mimogate', 'config', 'enabled') === '1') {
-						const st = await L.resolveDefault(getStatus(), null);
-						if (!st?.pid) {
-							for (const action of [ 'start', 'enable' ]) {
-								const res = await serviceAction(action);
-								if (!res?.ok)
-									throw new Error(rpcError(res, _('Service action failed.')));
-							}
+					const st = await L.resolveDefault(getStatus(), null);
+					if (st?.enabled && !st?.pid && st?.configured) {
+						for (const action of [ 'start', 'enable' ]) {
+							const res = await serviceAction(action);
+							if (!res?.ok)
+								throw new Error(rpcError(res, _('Service action failed.')));
 						}
 					}
 				}
@@ -129,18 +125,13 @@ return view.extend({
 			valEl
 		]);
 
-		const renderPanelBar = (enabled) => {
-			dom.content(barPanelEl, E('span', {
-				'class': 'mimogate-text ' + (enabled ? 'success' : 'muted')
-			}, enabled ? _('Enabled') : _('Disabled')));
-		};
-
 		const renderStatus = (st) => {
 			if (st == null) {
 				dom.content(barStateEl, [
 					E('span', { 'class': 'mimogate-dot muted' }),
 					E('span', { 'class': 'mimogate-text muted' }, _('Unknown'))
 				]);
+				dom.content(barPanelEl, '—');
 				dom.content(barCnEl, '—');
 				dom.content(cnStateEl, '—');
 				return;
@@ -151,6 +142,9 @@ return view.extend({
 				E('span', { 'class': 'mimogate-dot ' + cls }),
 				E('span', { 'class': 'mimogate-text ' + cls }, text)
 			]);
+			dom.content(barPanelEl, E('span', {
+				'class': 'mimogate-text ' + (st.panel_enabled ? 'success' : 'muted')
+			}, st.panel_enabled ? _('Enabled') : _('Disabled')));
 			const cnTime = st.cn_cached && st.cn_mtime ? formatMtime(st.cn_mtime) : '';
 			const bundledLabel = st.cn_bundled_date
 				? '%s · %s'.format(_('Bundled'), st.cn_bundled_date)
@@ -159,10 +153,7 @@ return view.extend({
 			dom.content(cnStateEl, cnTime ? '%s · %s'.format(_('Cached'), cnTime) : bundledLabel);
 		};
 
-		const syncStatus = () => {
-			renderPanelBar(uci.get('mimogate', 'config', 'panel_enabled') === '1');
-			return L.resolveDefault(getStatus(), null).then(st => renderStatus(st?.ok ? st : null));
-		};
+		const syncStatus = () => L.resolveDefault(getStatus(), null).then(st => renderStatus(st?.ok ? st : null));
 		this._syncStatus = syncStatus;
 
 		renderStatus(statusRes?.ok ? statusRes : null);
@@ -200,10 +191,7 @@ return view.extend({
 			])
 		]);
 		const bar = m.section(form.TypedSection);
-		bar.render = () => {
-			renderPanelBar(uci.get('mimogate', 'config', 'panel_enabled') === '1');
-			return statusSection;
-		};
+		bar.render = () => statusSection;
 
 		const s = m.section(form.NamedSection, 'config', 'mimogate');
 		s.tab('general', _('Basic settings'));
@@ -318,7 +306,7 @@ return view.extend({
 		o.retain = true;
 		o.depends({ 'acl_mode': /^(bypass|proxy)$/, 'ipv6_support': '1' });
 
-		poll.add(() => syncStatus(), POLL_INTERVAL);
+		poll.add(() => document.hidden ? Promise.resolve() : syncStatus(), POLL_INTERVAL);
 
 		return m.render();
 	}

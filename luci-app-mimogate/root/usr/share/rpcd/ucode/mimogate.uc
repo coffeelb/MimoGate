@@ -87,11 +87,13 @@ function status(_, reply) {
 		const pid = instance?.running && instance.pid ? instance.pid : null;
 		const routingPid = trim(fs.readfile('/var/run/mimogate/routing.pid') ?? '');
 		const running = pid != null && routingPid == '' + pid;
+		const uci = cursor();
 		reply({
 			ok: true,
 			running,
 			pid,
-			enabled: cursor().get('mimogate', 'config', 'enabled') == '1',
+			enabled: uci.get('mimogate', 'config', 'enabled') == '1',
+			panel_enabled: uci.get('mimogate', 'config', 'panel_enabled') == '1',
 			installed: fs.access(core, 'x'),
 			configured: !!fs.stat(config)?.size,
 			cn_cached: !!cnStat?.size,
