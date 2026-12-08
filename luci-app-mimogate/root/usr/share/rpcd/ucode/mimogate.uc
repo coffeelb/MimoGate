@@ -92,6 +92,7 @@ function status(_, reply) {
 			ok: true,
 			running,
 			pid,
+			registered: state?.mimogate != null,
 			enabled: uci.get('mimogate', 'config', 'enabled') == '1',
 			panel_enabled: uci.get('mimogate', 'config', 'panel_enabled') == '1',
 			installed: fs.access(core, 'x'),

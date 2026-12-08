@@ -73,34 +73,6 @@ function filterRouterHosts(hosts, devices) {
 }
 
 return view.extend({
-	handleSaveApply(ev, mode) {
-		return this.handleSave(ev).then(() => {
-			if (this._onApplied)
-				document.removeEventListener('uci-applied', this._onApplied);
-			this._onApplied = async () => {
-				this._onApplied = null;
-				try {
-					const st = await L.resolveDefault(getStatus(), null);
-					if (st?.enabled && !st?.pid && st?.configured) {
-						for (const action of [ 'start', 'enable' ]) {
-							const res = await serviceAction(action);
-							if (!res?.ok)
-								throw new Error(rpcError(res, _('Service action failed.')));
-						}
-					}
-				}
-				catch (e) {
-					ui.addNotification(null, E('p', e.message), 'danger');
-				}
-				finally {
-					this._syncStatus?.();
-				}
-			};
-			document.addEventListener('uci-applied', this._onApplied, { once: true });
-			ui.changes.apply(mode == '0');
-		});
-	},
-
 	load() {
 		return Promise.all([
 			L.resolveDefault(getStatus(), null),
@@ -154,7 +126,6 @@ return view.extend({
 		};
 
 		const syncStatus = () => L.resolveDefault(getStatus(), null).then(st => renderStatus(st?.ok ? st : null));
-		this._syncStatus = syncStatus;
 
 		renderStatus(statusRes?.ok ? statusRes : null);
 
@@ -305,6 +276,32 @@ return view.extend({
 		o.modalonly = false;
 		o.retain = true;
 		o.depends({ 'acl_mode': /^(bypass|proxy)$/, 'ipv6_support': '1' });
+
+		let applying = false;
+		if (this._onApplied)
+			document.removeEventListener('uci-applied', this._onApplied);
+		this._onApplied = async () => {
+			if (applying)
+				return;
+			applying = true;
+			try {
+				const st = await L.resolveDefault(getStatus(), null);
+				if (st?.enabled && !st?.pid && st?.configured && !st?.registered) {
+					const res = await serviceAction('start');
+					if (!res?.ok)
+						throw new Error(rpcError(res, _('Service action failed.')));
+				}
+			}
+			catch (e) {
+				ui.addNotification(null, E('p', e.message), 'danger');
+			}
+			finally {
+				applying = false;
+				syncStatus();
+				window.setTimeout(syncStatus, 1800);
+			}
+		};
+		document.addEventListener('uci-applied', this._onApplied);
 
 		poll.add(() => document.hidden ? Promise.resolve() : syncStatus(), POLL_INTERVAL);
 

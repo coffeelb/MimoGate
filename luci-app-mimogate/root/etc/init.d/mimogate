@@ -19,13 +19,6 @@ case "${action:-}" in
 			post-install|post-upgrade) exit 0 ;;
 		esac
 		;;
-	enable)
-		[ -z "${IPKG_INSTROOT:-}" ] || exit 0
-		[ -z "${PKG_ROOT+x}" ] && [ "${pkgname:-}" != "luci-app-mimogate" ] || exit 0
-		case "${APK_SCRIPT:-}" in
-			post-install|post-upgrade) exit 0 ;;
-		esac
-		;;
 esac
 
 type config_load >/dev/null 2>&1 || . /lib/functions.sh
@@ -870,6 +863,12 @@ wan_online() {
 	start "$@"
 }
 
+ensure_enabled() {
+	[ -L "/etc/rc.d/S${START}mimogate" ] && [ -L "/etc/rc.d/K${STOP}mimogate" ] && return 0
+	ln -sf "../init.d/mimogate" "/etc/rc.d/S${START}mimogate" &&
+		ln -sf "../init.d/mimogate" "/etc/rc.d/K${STOP}mimogate"
+}
+
 start_service() {
 	local enabled
 	config_load mimogate
@@ -879,15 +878,16 @@ start_service() {
 	start_failed=1
 	rm -f "$BOOT_WAN_PENDING" /var/run/mimogate-boot-wan
 	prepare_log && : > "$LOG_FILE" && : > "$MIHOMO_LOG_FILE" || return 1
+	if [ ! -x "$CORE" ] || [ ! -s "$CONFIG" ]; then
+		log_ports "Missing Mihomo executable or configuration at $CONFIG."
+		return 1
+	fi
+	ensure_enabled || logger -t mimogate 'Could not enable MimoGate boot autostart symlinks.'
 	if [ "$(wan_link_state)" = false ]; then
 		log_ports 'WAN interface is down; deferring Mihomo startup until WAN is online.'
 		prepare_run_dir && : > "$BOOT_WAN_PENDING" || return 1
 		start_failed=
 		return 0
-	fi
-	if [ ! -x "$CORE" ] || [ ! -s "$CONFIG" ]; then
-		log_ports "Missing Mihomo executable or configuration at $CONFIG."
-		return 1
 	fi
 
 	if ! prepare_runtime_config "$CONFIG" "$RUNTIME_CONFIG"; then
@@ -1086,10 +1086,10 @@ reload_service() {
 	config_load mimogate
 	config_get_bool enabled config enabled 0
 	if [ "$enabled" = 1 ]; then
-		restart && { /etc/init.d/mimogate enabled || /etc/init.d/mimogate enable; }
+		restart && ensure_enabled
 	else
-		/etc/init.d/mimogate enabled && /etc/init.d/mimogate disable
 		stop
+		rc_procd true
 	fi
 }
 
