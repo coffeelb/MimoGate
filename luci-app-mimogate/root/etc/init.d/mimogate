@@ -550,7 +550,7 @@ install_routing() (
 			acl_entries="$(normalize_acl_entries "$acl_entries")" && acl_sets="$(emit_acl_sets "$acl_entries")" || return 1
 		fi
 	fi
-	local panel_enabled panel_port panel_secret quic_reject ipv6_support direct_dns quic_rule=
+	local panel_enabled panel_port panel_secret quic_reject ipv6_support direct_dns quic_rule= out_chain=bypass
 	local PROXY_MODE TPROXY_PORT TPROXY_IPV6 DNS_PORT FAKEIP4 FAKEIP6 fakeip4= fakeip6= ip4_local_guard= ip6_local_guard= dnsmasq_port
 	load_settings
 	inspect_config "$RUNTIME_CONFIG"
@@ -811,12 +811,24 @@ install_routing() (
 			fi
 			printf '\t}\n'
 		fi
+		[ "$PROXY_MODE" = tproxy ] && out_chain=bypass_out
 		cat <<-EOF
 				chain output {
 					type route hook output priority mangle; policy accept;
 					meta mark & $CORE_MARK != 0 return
-					udp dport { 67, 547 } return
-					meta l4proto { tcp, udp } jump $([ "$PROXY_MODE" = tproxy ] && printf '%s' bypass_out || printf '%s' bypass)
+		EOF
+		if [ -n "$fakeip4" ] || [ -n "$fakeip6" ]; then
+			printf '\t\tudp dport { 67, 547 } return\n'
+			printf '\t\tmeta l4proto != { tcp, udp } return\n'
+			[ -z "$fakeip4" ] || printf '\t\tip daddr %s goto %s\n' "$fakeip4" "$out_chain"
+			[ -z "$fakeip6" ] || printf '\t\tip6 daddr %s goto %s\n' "$fakeip6" "$out_chain"
+			printf '\t\tudp dport 123 return\n'
+			printf '\t\tth dport @ports goto %s\n' "$out_chain"
+		else
+			printf '\t\tudp dport { 67, 123, 547 } return\n'
+			printf '\t\tmeta l4proto { tcp, udp } th dport @ports goto %s\n' "$out_chain"
+		fi
+		cat <<-EOF
 				}
 			}
 		EOF
@@ -824,7 +836,7 @@ install_routing() (
 	} | nft -f - 2>>"$LOG_FILE" || return 1
 	[ -z "${1:-}" ] || { prepare_run_dir && printf '%s\n' "$1" > "$ROUTING_READY"; } || return 1
 	trap - EXIT
-	log_ports "Loaded LAN interception ports ($PROXY_MODE): $ports."
+	log_ports "Loaded interception ports ($PROXY_MODE): $ports."
 	[ -z "$fakeip4" ] && [ -z "$fakeip6" ] || log_ports "Detected fake-ip mode; bypassing port filter for ${fakeip4:+$fakeip4}${fakeip4:+${fakeip6:+ and }}${fakeip6:+$fakeip6}."
 	[ "$acl_mode" = all ] || log_ports "Loaded LAN access control (mode: $acl_mode)."
 	case "$cn_source" in

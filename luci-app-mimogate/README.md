@@ -28,9 +28,9 @@ tun:
     - tcp://any:53
 ```
 
-The `ports` list in `/etc/config/mimogate` selects LAN TCP/UDP ports. Router-originated TCP/UDP
-is also eligible for interception (DHCPv4/DHCPv6 client traffic is exempted;
-router-originated VPN clients such as WireGuard can set packet mark
+The `ports` list in `/etc/config/mimogate` selects LAN and router-originated TCP/UDP ports
+(DHCPv4/DHCPv6 client traffic and real-IP NTP on UDP 123 are always exempted;
+router-originated VPN clients such as WireGuard can also set packet mark
 `0x20000000` to bypass MimoGate). Private and local destinations, inbound
 port forwards, and mainland China destinations are bypassed. The app uses
 route table and priority 10900, packet mark bits `0x40000000` and
