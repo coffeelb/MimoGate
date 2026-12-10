@@ -854,6 +854,10 @@ fw4_tunnel_ready() {
 }
 
 wan_link_state() {
+	if [ -n "$(ip -4 route show default 2>/dev/null)" ] || [ -n "$(ip -6 route show default 2>/dev/null)" ]; then
+		printf '%s\n' true
+		return 0
+	fi
 	ubus call network.interface.wan status 2>/dev/null | jsonfilter -e '@.up'
 }
 
@@ -1097,5 +1101,5 @@ service_triggers() {
 	procd_add_reload_trigger "mimogate"
 	[ -z "${start_failed:-}" ] || return 0
 	[ -f "$BOOT_WAN_PENDING" ] || return 0
-	procd_add_interface_trigger "interface.update" wan /etc/init.d/mimogate wan_online
+	procd_add_raw_trigger "interface.update" 1000 /etc/init.d/mimogate wan_online
 }

@@ -2,13 +2,6 @@
 
 WORKDIR=/etc/mimogate
 
-uci -q batch <<-EOF >/dev/null
-	delete ucitrack.@mimogate[0]
-	add ucitrack mimogate
-	set ucitrack.@mimogate[-1].init=mimogate
-	commit ucitrack
-EOF
-
 uci -q set mimogate.config.enabled='0'
 
 if [ -f "$WORKDIR/proxy-ports" ]; then

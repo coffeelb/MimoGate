@@ -1,0 +1,25 @@
+# Build output (OpenWrt SDK / buildroot)
+/bin/
+/build_dir/
+/staging_dir/
+/tmp/
+*.apk
+*.ipk
+*.tar.gz
+*.tgz
+
+# Local configuration and secrets (may contain node passwords)
+/config.yaml
+/config.local.yaml
+*.local.yaml
+.env
+.env.*
+
+# Editor / OS files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
