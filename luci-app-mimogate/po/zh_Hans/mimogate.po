@@ -1,0 +1,289 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Language: zh_Hans\n"
+
+msgid "Check"
+msgstr "校验"
+
+msgid "Clear log"
+msgstr "清空日志"
+
+msgid "Configuration is valid."
+msgstr "配置有效。"
+
+msgid "Edit the Mihomo YAML configuration directly. It is validated with \"mihomo -t\" before it is saved."
+msgstr "直接编辑 Mihomo 的 YAML 配置。保存前会通过“mihomo -t”校验。"
+
+msgid "No log entries yet."
+msgstr "暂无日志。"
+
+msgid "Not found"
+msgstr "未找到"
+
+msgid "Not saved: the configuration is invalid."
+msgstr "配置无效，未保存。"
+
+msgid "Running"
+msgstr "运行中"
+
+msgid "Saved, but the service failed to restart:"
+msgstr "已保存，但服务重启失败："
+
+msgid "Stopped"
+msgstr "未运行"
+
+msgid "Unknown"
+msgstr "状态未知"
+
+msgid "Mihomo version"
+msgstr "Mihomo 版本"
+
+msgid "Unable to read the log."
+msgstr "无法读取日志。"
+
+msgid "Load default config"
+msgstr "加载默认配置"
+
+msgid "Default configuration loaded."
+msgstr "已加载默认配置。"
+
+msgid "Load subscription template"
+msgstr "加载订阅模板"
+
+msgid "Subscription template loaded."
+msgstr "已加载订阅模板。"
+
+msgid "Could not build the subscription template."
+msgstr "无法生成订阅模板。"
+
+msgid "Service action failed."
+msgstr "服务操作失败。"
+
+msgid "Request failed."
+msgstr "请求失败。"
+
+msgid "The configuration exceeds the web editor size limit."
+msgstr "配置超出网页传输上限。"
+
+msgid "Specify ports to proxy, separated by commas."
+msgstr "指定代理的端口，用逗号隔开。"
+
+msgid "Enter ports from 1 to 65535 separated by ASCII commas (,)."
+msgstr "请输入 1 到 65535 之间的端口，并用英文逗号（,）隔开。"
+
+msgid "Mainland China IP"
+msgstr "中国大陆 IP"
+
+msgid "Cached"
+msgstr "缓存"
+
+msgid "Bundled"
+msgstr "内置"
+
+msgid "Bundled snapshot"
+msgstr "初始数据"
+
+msgid "Update list"
+msgstr "更新列表"
+
+msgid "Updates are saved to cache and take effect the next time MimoGate starts."
+msgstr "更新后将保存到缓存，下次重启 MimoGate 时生效。"
+
+msgid "Unable to update mainland China IP list."
+msgstr "无法更新中国大陆 IP 列表。"
+
+msgid "This operation requires an OpenWrt root administrator session."
+msgstr "此操作需要 OpenWrt root 管理员会话。"
+
+msgid "Could not run Mihomo validation, or validation timed out."
+msgstr "无法执行 Mihomo 校验，或校验超时。"
+
+msgid "Mihomo configuration validation failed."
+msgstr "Mihomo 配置校验失败。"
+
+msgid "Could not read procd service status."
+msgstr "无法读取 procd 服务状态。"
+
+msgid "Could not read Mihomo version."
+msgstr "无法读取 Mihomo 版本。"
+
+msgid "Could not read the configuration file."
+msgstr "无法读取配置文件。"
+
+msgid "The configuration file exceeds the 48 KiB web editor limit."
+msgstr "配置文件超过网页编辑器的 48 KiB 上限。"
+
+msgid "Another configuration check is already in progress. Please try again shortly."
+msgstr "有一份配置正在校验，请稍后再试。"
+
+msgid "Enter valid YAML text."
+msgstr "请输入有效的 YAML 文本。"
+
+msgid "Mihomo core was not found."
+msgstr "未找到 Mihomo 内核。"
+
+msgid "Could not create the configuration directory."
+msgstr "无法创建配置目录。"
+
+msgid "Could not create a temporary directory."
+msgstr "无法创建临时目录。"
+
+msgid "Could not write the temporary configuration file."
+msgstr "无法写入临时配置文件。"
+
+msgid "Could not save the configuration file."
+msgstr "无法保存配置文件。"
+
+msgid "Could not update the mainland China IP list."
+msgstr "无法更新中国大陆 IP 列表。"
+
+msgid "Invalid service action."
+msgstr "无效的服务操作。"
+
+msgid "Save a YAML configuration on the Config page first."
+msgstr "请先在配置页保存 YAML。"
+
+msgid "Access control"
+msgstr "访问控制"
+
+msgid "All LAN devices"
+msgstr "全部设备走代理"
+
+msgid "Bypass listed devices"
+msgstr "列表内设备直连"
+
+msgid "Proxy listed devices only"
+msgstr "仅列表内设备走代理"
+
+msgid "Control which LAN devices use Mihomo by MAC, IPv4, IPv6, or CIDR."
+msgstr "按 MAC、IPv4、IPv6 或 CIDR 控制局域网设备是否走 Mihomo（推荐优先选 MAC 可同时覆盖 IPv4/IPv6）。"
+
+msgid "General"
+msgstr "常规"
+
+msgid "Basic settings"
+msgstr "基础设置"
+
+msgid "Config"
+msgstr "配置"
+
+msgid "Configuration editor"
+msgstr "配置编辑"
+
+msgid "Logs"
+msgstr "日志"
+
+msgid "Running status"
+msgstr "运行状态"
+
+msgid "Listen interfaces"
+msgstr "监听接口"
+
+msgid "Select LAN/VLAN interfaces to proxy."
+msgstr "选择需要代理的 LAN/VLAN 接口。"
+
+msgid "Control mode"
+msgstr "控制模式"
+
+msgid "MAC addresses"
+msgstr "MAC 地址"
+
+msgid "IPv4 addresses"
+msgstr "IPv4 地址"
+
+msgid "IPv6 addresses"
+msgstr "IPv6 地址"
+
+msgid "Connectivity"
+msgstr "网络检测"
+
+msgctxt "Connection check"
+msgid "Check"
+msgstr "检测"
+
+msgid "Baidu"
+msgstr "百度"
+
+msgid "Google"
+msgstr "Google"
+
+msgid "unchecked"
+msgstr "未测试"
+
+msgid "passed"
+msgstr "通过"
+
+msgid "failed"
+msgstr "失败"
+
+msgid "Runtime logs"
+msgstr "运行日志"
+
+msgid "MimoGate log"
+msgstr "MimoGate 日志"
+
+msgid "Mihomo log"
+msgstr "Mihomo 日志"
+
+msgid "Refresh every %d seconds."
+msgstr "每 %d 秒刷新一次。"
+
+msgid "Invalid test target."
+msgstr "无效的测试目标。"
+
+msgid "Proxy switch"
+msgstr "代理开关"
+
+msgid "Enable MimoGate and start on boot."
+msgstr "启用 MimoGate 并随开机自启。"
+
+msgid "Panel"
+msgstr "面板"
+
+msgid "Enabled"
+msgstr "已启用"
+
+msgid "Disabled"
+msgstr "已禁用"
+
+msgid "Dashboard"
+msgstr "控制面板"
+
+msgid "Dashboard assets are downloaded automatically on first use."
+msgstr "首次使用时自动下载面板资源。"
+
+msgid "Listen port"
+msgstr "监听端口"
+
+msgid "Access secret"
+msgstr "访问密钥"
+
+msgid "Used to authenticate panel API access. It is recommended to set a custom secret instead of the default."
+msgstr "用于验证面板 API 访问，建议修改为自定义密钥。"
+
+msgid "Web UI"
+msgstr "网页入口"
+
+msgctxt "Dashboard"
+msgid "Open"
+msgstr "点击打开"
+
+msgid "Reject QUIC"
+msgstr "拒绝 QUIC"
+
+msgid "Rejects proxied QUIC (UDP 80/443) so applications fall back to TCP immediately. Direct traffic is unaffected."
+msgstr "拒绝走代理的 QUIC（UDP 80/443）流量，使应用立即回退到 TCP；直连流量不受影响。"
+
+msgid "IPv6 support"
+msgstr "IPv6 支持"
+
+msgid "Routing ports"
+msgstr "路由端口"
+
+msgid "Flexibly handle IPv6 traffic together with your configuration."
+msgstr "结合配置文件灵活接管 IPv6 流量。"
+
+msgid "Checking..."
+msgstr "检测中..."
