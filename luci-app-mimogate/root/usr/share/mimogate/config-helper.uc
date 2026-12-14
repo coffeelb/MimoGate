@@ -116,7 +116,7 @@ function inspectFields(path) {
 	let tproxyPort = 0;
 	let hasTun = false;
 	let tunOff = false;
-	let dnsOff = false;
+	let dnsOn = false;
 	let dnsPort = 0;
 	let enhancedMode = '';
 	let rawFakeIp4 = '';
@@ -192,7 +192,7 @@ function inspectFields(path) {
 			}
 			continue;
 		}
-		if (match(line, /^dns:[ \t]*(#.*)?$/)) {
+		if (match(line, /^dns:[ \t]*(&[^ \t#]+[ \t]*)?(#.*)?$/)) {
 			inDns = true;
 			dnsIndent = -1;
 			continue;
@@ -209,8 +209,7 @@ function inspectFields(path) {
 
 		const s = substr(line, dnsIndent);
 		if ((m = match(s, /^enable:[ \t]*(.*)$/))) {
-			if (lc(unquoteYaml(m[1])) == 'false')
-				dnsOff = true;
+			dnsOn = (lc(unquoteYaml(m[1])) == 'true');
 		} else if ((m = match(s, /^listen:[ \t]*(.*)$/))) {
 			const v = unquoteYaml(m[1]);
 			const pm = match(v, /:([0-9]+)$/);
@@ -235,12 +234,12 @@ function inspectFields(path) {
 		tproxyPort = 0;
 	}
 
-	if (dnsOff)
+	if (!dnsOn)
 		dnsPort = 0;
 
 	let fakeIp4 = '';
 	let fakeIp6 = '';
-	if (!dnsOff && enhancedMode == 'fake-ip') {
+	if (dnsOn && enhancedMode == 'fake-ip') {
 		fakeIp4 = maskCidr4(rawFakeIp4 != '' ? rawFakeIp4 : '198.18.0.1/16');
 		if (fakeIp4 == '')
 			fakeIp4 = '198.18.0.0/16';

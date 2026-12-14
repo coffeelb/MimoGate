@@ -54,6 +54,7 @@ clear_routing() {
 }
 
 rollback_start() {
+	START_FAILED=1
 	log "$1"
 	rm -f "$RUNTIME_CONFIG" "$RUN_DIR/mimogate.nft"
 	clear_routing
@@ -99,15 +100,20 @@ update_cn() (
 
 start_service() {
 	local enabled PROXY_MODE IPV6_ENABLE DNS_PORT dnsmasq_file
+	START_FAILED=0
 	config_load mimogate
 	config_get_bool enabled config enabled 0
 	[ "$enabled" = 1 ] || return 0
 
-	mkdir -p -m 0700 "$RUN_DIR" "$LOG_DIR" || return 1
+	mkdir -p -m 0700 "$RUN_DIR" "$LOG_DIR" || {
+		START_FAILED=1
+		return 1
+	}
 	: > "$LOG_FILE"
 	: > "$CORE_LOG_FILE"
 
 	if [ ! -x "$CORE" ] || [ ! -s "$CONFIG" ]; then
+		START_FAILED=1
 		log "Missing Mihomo executable or configuration at $CONFIG."
 		return 1
 	fi
@@ -116,11 +122,13 @@ start_service() {
 	if ! TUN_DEVICE="$TUN_DEVICE" CORE_MARK="$((CORE_MARK))" \
 		ucode "$CONFIG_HELPER" prepare "$CONFIG" "$RUNTIME_CONFIG" 2>>"$LOG_FILE" ||
 		! chmod 0600 "$RUNTIME_CONFIG"; then
+		START_FAILED=1
 		rm -f "$RUNTIME_CONFIG"
 		log 'Runtime configuration check failed. Review the error above or verify it on the Config page.'
 		return 1
 	fi
 	if ! check_out="$(SKIP_SYSTEM_IPV6_CHECK=1 "$CORE" -t -d "$WORKDIR" -f "$RUNTIME_CONFIG" 2>&1)"; then
+		START_FAILED=1
 		rm -f "$RUNTIME_CONFIG"
 		[ -z "$check_out" ] || printf '%s\n' "$check_out" >> "$LOG_FILE"
 		log 'Runtime configuration check failed. Review the error above or verify it on the Config page.'
@@ -129,6 +137,7 @@ start_service() {
 
 	local inspect_out
 	inspect_out="$(ucode "$CONFIG_HELPER" inspect "$RUNTIME_CONFIG" 2>>"$LOG_FILE")" || {
+		START_FAILED=1
 		rm -f "$RUNTIME_CONFIG"
 		return 1
 	}
@@ -236,6 +245,10 @@ stop_service() {
 		: > "$LOG_FILE" 2>/dev/null
 		: > "$CORE_LOG_FILE" 2>/dev/null
 	fi
+}
+
+service_started() {
+	[ "${START_FAILED:-0}" = 0 ]
 }
 
 service_stopped() {
