@@ -136,9 +136,14 @@ return view.extend({
 					if (!res?.ok)
 						throw new Error(rpcError(res, _('Unable to update mainland China IP list.')));
 					await syncStatus();
+					ui.addNotification(null, E('p', res.unchanged
+						? _('Mainland China IP list is already up to date.')
+						: _('Mainland China IP list updated. Restart MimoGate to apply.')), 'info')
+						.scrollIntoView({ block: 'nearest' });
 				}
 				catch (e) {
-					ui.addNotification(null, E('p', e.message), 'danger');
+					ui.addNotification(null, E('p', e.message), 'danger')
+						.scrollIntoView({ block: 'nearest' });
 				}
 				finally {
 					updateCnBtn.disabled = false;
@@ -158,7 +163,8 @@ return view.extend({
 				])
 			])
 		]);
-		const bar = m.section(form.TypedSection);
+		const bar = m.section(form.NamedSection, '_status');
+		bar.anonymous = true;
 		bar.render = () => statusSection;
 
 		const s = m.section(form.NamedSection, 'config', 'mimogate');

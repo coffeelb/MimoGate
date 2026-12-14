@@ -97,17 +97,20 @@ return view.extend({
 			const body = ok
 				? E('p', message)
 				: E('pre', { 'style': 'white-space:pre-wrap; margin:0' }, message);
-			noticeEl = ok
-				? ui.addTimeLimitedNotification(null, body, 5000, 'info')
-				: ui.addNotification(null, body, 'danger');
+			noticeEl = ui.addNotification(null, body, ok ? 'info' : 'danger');
 			window.scrollTo(0, 0);
+			for (const el of [ document.getElementById('maincontent'), document.querySelector('.main-right') ]) {
+				if (el)
+					el.scrollTop = 0;
+			}
+			noticeEl.scrollIntoView({ block: 'nearest' });
 		};
 
 		if (!result?.ok)
 			showResult(false, errorText(result));
 
 		let busy = false;
-		const guarded = (fn) => ui.createHandlerFn(this, async () => {
+		const guarded = (fn) => async () => {
 			if (busy)
 				return;
 
@@ -123,7 +126,7 @@ return view.extend({
 				editor.readOnly = false;
 				busy = false;
 			}
-		});
+		};
 
 		const loadTemplate = (subscription) => guarded(async () => {
 			const defaults = await readConfig(true);
@@ -206,9 +209,9 @@ return view.extend({
 				E('div', { 'class': 'cbi-section-node', 'style': 'padding: 1em' }, [
 					editor,
 					E('div', { 'style': 'display:flex; gap:.5em; flex-wrap:wrap; margin-top:.75em' }, [
-						E('button', { 'type': 'button', 'class': 'btn cbi-button', 'click': loadTemplate(false) }, _('Load default config')),
-						E('button', { 'type': 'button', 'class': 'btn cbi-button', 'click': loadTemplate(true) }, _('Load subscription template')),
-						E('button', { 'type': 'button', 'class': 'btn cbi-button cbi-button-action', 'click': check }, _('Check'))
+						E('button', { 'type': 'button', 'class': 'btn cbi-button', 'click': ui.createHandlerFn(this, loadTemplate(false)) }, _('Load default config')),
+						E('button', { 'type': 'button', 'class': 'btn cbi-button', 'click': ui.createHandlerFn(this, loadTemplate(true)) }, _('Load subscription template')),
+						E('button', { 'type': 'button', 'class': 'btn cbi-button cbi-button-action', 'click': ui.createHandlerFn(this, check) }, _('Check'))
 					])
 				])
 			])
