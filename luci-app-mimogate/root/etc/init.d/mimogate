@@ -53,6 +53,13 @@ clear_routing() {
 	return 0
 }
 
+rollback_start() {
+	log "$1"
+	rm -f "$RUNTIME_CONFIG" "$RUN_DIR/mimogate.nft"
+	clear_routing
+	[ "${PROXY_MODE:-}" != tun ] || ip tuntap del mode tun name "$TUN_DEVICE" 2>/dev/null
+}
+
 update_cn() (
 	umask 077
 	local tmp_dir raw staged current target_tmp=
@@ -109,17 +116,22 @@ start_service() {
 	if ! TUN_DEVICE="$TUN_DEVICE" CORE_MARK="$((CORE_MARK))" \
 		ucode "$CONFIG_HELPER" prepare "$CONFIG" "$RUNTIME_CONFIG" 2>>"$LOG_FILE" ||
 		! chmod 0600 "$RUNTIME_CONFIG"; then
+		rm -f "$RUNTIME_CONFIG"
 		log 'Runtime configuration check failed. Review the error above or verify it on the Config page.'
 		return 1
 	fi
 	if ! check_out="$(SKIP_SYSTEM_IPV6_CHECK=1 "$CORE" -t -d "$WORKDIR" -f "$RUNTIME_CONFIG" 2>&1)"; then
+		rm -f "$RUNTIME_CONFIG"
 		[ -z "$check_out" ] || printf '%s\n' "$check_out" >> "$LOG_FILE"
 		log 'Runtime configuration check failed. Review the error above or verify it on the Config page.'
 		return 1
 	fi
 
 	local inspect_out
-	inspect_out="$(ucode "$CONFIG_HELPER" inspect "$RUNTIME_CONFIG" 2>>"$LOG_FILE")" || return 1
+	inspect_out="$(ucode "$CONFIG_HELPER" inspect "$RUNTIME_CONFIG" 2>>"$LOG_FILE")" || {
+		rm -f "$RUNTIME_CONFIG"
+		return 1
+	}
 	eval "$inspect_out"
 	clear_routing
 
@@ -129,32 +141,26 @@ start_service() {
 		ip link set "$TUN_DEVICE" up &&
 			ip -4 route replace default dev "$TUN_DEVICE" table "$ROUTE_TABLE" &&
 			ip -4 rule add pref "$ROUTE_TABLE" fwmark "$TUN_MARK/$TUN_MARK" lookup "$ROUTE_TABLE" || {
-			log "Failed to configure TUN routing for $TUN_DEVICE."
-			clear_routing
-			ip tuntap del mode tun name "$TUN_DEVICE" 2>/dev/null
+			rollback_start "Failed to configure TUN routing for $TUN_DEVICE."
 			return 1
 		}
 		if [ "$IPV6_ENABLE" = 1 ]; then
 			ip -6 route replace default dev "$TUN_DEVICE" table "$ROUTE_TABLE" 2>>"$LOG_FILE" &&
 				ip -6 rule add pref "$ROUTE_TABLE" fwmark "$TUN_MARK/$TUN_MARK" lookup "$ROUTE_TABLE" 2>>"$LOG_FILE" || {
-				log "Failed to configure IPv6 TUN routing for $TUN_DEVICE."
-				clear_routing
-				ip tuntap del mode tun name "$TUN_DEVICE" 2>/dev/null
+				rollback_start "Failed to configure IPv6 TUN routing for $TUN_DEVICE."
 				return 1
 			}
 		fi
 	else
 		ip -4 route replace local default dev lo table "$ROUTE_TABLE" &&
 			ip -4 rule add pref "$ROUTE_TABLE" fwmark "$TUN_MARK/$TUN_MARK" lookup "$ROUTE_TABLE" || {
-			log 'Failed to configure TProxy routing.'
-			clear_routing
+			rollback_start 'Failed to configure TProxy routing.'
 			return 1
 		}
 		if [ "$IPV6_ENABLE" = 1 ]; then
 			ip -6 route replace local default dev lo table "$ROUTE_TABLE" 2>>"$LOG_FILE" &&
 				ip -6 rule add pref "$ROUTE_TABLE" fwmark "$TUN_MARK/$TUN_MARK" lookup "$ROUTE_TABLE" 2>>"$LOG_FILE" || {
-				log 'Failed to configure IPv6 TProxy routing.'
-				clear_routing
+				rollback_start 'Failed to configure IPv6 TProxy routing.'
 				return 1
 			}
 		fi
@@ -163,10 +169,7 @@ start_service() {
 	if ! TUN_DEVICE="$TUN_DEVICE" TUN_MARK="$TUN_MARK" CORE_MARK="$CORE_MARK" \
 		ucode "$CONFIG_HELPER" firewall "$RUNTIME_CONFIG" > "$RUN_DIR/mimogate.nft" 2>>"$LOG_FILE" ||
 		! nft -f "$RUN_DIR/mimogate.nft" 2>>"$LOG_FILE"; then
-		log 'Failed to load nftables rules.'
-		rm -f "$RUN_DIR/mimogate.nft"
-		clear_routing
-		[ "$PROXY_MODE" != tun ] || ip tuntap del mode tun name "$TUN_DEVICE" 2>/dev/null
+		rollback_start 'Failed to load nftables rules.'
 		return 1
 	fi
 
@@ -179,11 +182,13 @@ start_service() {
 			else
 				rm -f "$dnsmasq_file"
 				/etc/init.d/dnsmasq restart >/dev/null 2>&1
-				log 'Failed to enable dnsmasq forwarding.'
+				rollback_start 'Failed to enable dnsmasq forwarding.'
+				return 1
 			fi
 		else
 			rm -f "$dnsmasq_file"
-			log 'Failed to enable dnsmasq forwarding.'
+			rollback_start 'Failed to enable dnsmasq forwarding.'
+			return 1
 		fi
 	elif [ -f "$dnsmasq_file" ]; then
 		rm -f "$dnsmasq_file"
