@@ -408,16 +408,6 @@ function cmdPrepare(src, dst) {
 		fail('Could not write runtime configuration.');
 }
 
-function cmdInspect(src) {
-	const info = inspectFields(src);
-	const uci = cursor();
-	const ipv6Support = uci.get('mimogate', 'config', 'ipv6_support') != '0';
-	const ipv6Enable = (ipv6Support && info.yamlIpv6 == 1) ? 1 : 0;
-
-	print(sprintf("PROXY_MODE='%s'\nIPV6_ENABLE=%d\nDNS_PORT=%d\n",
-		info.proxyMode, ipv6Enable, info.dnsPort));
-}
-
 function splitTokens(val) {
 	if (type(val) == 'array')
 		val = join(' ', val);
@@ -453,7 +443,7 @@ function emitAclDispatch(lines, aclMode, hasMac, hasIp4, hasIp6, targetChain) {
 	}
 }
 
-function cmdFirewall(src) {
+function cmdFirewall(src, dst) {
 	const info = inspectFields(src);
 	const uci = cursor();
 	const tunDev = getenv('TUN_DEVICE') || 'mimogate0';
@@ -549,11 +539,11 @@ function cmdFirewall(src) {
 	const quicReject = uci.get('mimogate', 'config', 'quic_reject') != '0';
 	let ipv6Bypass = '';
 	let ipv6Reject = '';
-	let tproxyHasV6 = false;
+	let ipv6Enable = 0;
 	if (!ipv6Support) {
 		ipv6Reject = 'meta nfproto ipv6 reject';
 	} else if (info.yamlIpv6 == 1) {
-		tproxyHasV6 = (info.proxyMode == 'tproxy');
+		ipv6Enable = 1;
 	} else {
 		ipv6Bypass = 'meta nfproto ipv6 return';
 	}
@@ -606,7 +596,7 @@ function cmdFirewall(src) {
 			'\t\tmeta nfproto ipv4 meta l4proto tcp tproxy ip to :' + info.tproxyPort + ' accept',
 			'\t\tmeta nfproto ipv4 meta l4proto udp tproxy ip to :' + info.tproxyPort + ' accept'
 		);
-		if (tproxyHasV6) {
+		if (ipv6Enable) {
 			push(lines,
 				'\t\tmeta nfproto ipv6 meta l4proto tcp tproxy ip6 to :' + info.tproxyPort + ' accept',
 				'\t\tmeta nfproto ipv6 meta l4proto udp tproxy ip6 to :' + info.tproxyPort + ' accept'
@@ -745,7 +735,12 @@ function cmdFirewall(src) {
 	else if (fs.stat(CN_DEFAULT)?.size)
 		push(lines, 'include "' + CN_DEFAULT + '"');
 
-	print(join('\n', lines) + '\n');
+	const rules = join('\n', lines) + '\n';
+	if (fs.writefile(dst, rules) != length(rules))
+		fail('Could not write nftables rules.');
+
+	print(sprintf("PROXY_MODE='%s'\nIPV6_ENABLE=%d\nDNS_PORT=%d\n",
+		info.proxyMode, ipv6Enable, info.dnsPort));
 }
 
 function cmdBuildCnNft(src, dst) {
@@ -792,11 +787,9 @@ function cmdBuildCnNft(src, dst) {
 const cmd = ARGV[0];
 if (cmd == 'prepare' && length(ARGV) == 3)
 	cmdPrepare(ARGV[1], ARGV[2]);
-else if (cmd == 'inspect' && length(ARGV) == 2)
-	cmdInspect(ARGV[1]);
-else if (cmd == 'firewall' && length(ARGV) == 2)
-	cmdFirewall(ARGV[1]);
+else if (cmd == 'firewall' && length(ARGV) == 3)
+	cmdFirewall(ARGV[1], ARGV[2]);
 else if (cmd == 'build-cn-nft' && length(ARGV) == 3)
 	cmdBuildCnNft(ARGV[1], ARGV[2]);
 else
-	fail('Usage: config-helper.uc <prepare src dst | inspect src | firewall src | build-cn-nft src dst>');
+	fail('Usage: config-helper.uc <prepare src dst | firewall src dst | build-cn-nft src dst>');
