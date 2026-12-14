@@ -293,3 +293,15 @@ msgstr "结合配置文件灵活接管 IPv6 流量。"
 
 msgid "Checking..."
 msgstr "检测中..."
+
+msgid "Could not run connectivity check."
+msgstr "无法执行连通性检测。"
+
+msgid "Use a single YAML document with either a top-level tun section or tproxy-port (not both)."
+msgstr "请使用单个 YAML 文档，且仅配置顶层 tun 或 tproxy-port（二者不可同时启用）。"
+
+msgid "No valid proxy nodes or providers configured. Replace the template placeholder with a real server or subscription URL."
+msgstr "未配置有效的代理节点或订阅，请将模板中的占位服务器或订阅地址替换为真实配置。"
+
+msgid "Could not write runtime configuration."
+msgstr "无法写入运行期配置。"

@@ -266,6 +266,20 @@ function cmdPrepare(src, dst) {
 	let tunIndent = -1;
 	let tunOff = false;
 	let tproxyPort = 0;
+	let outSec = '', itemIndent = -1, subIndent = -1, inItem = false, badItem = false, validOutbounds = 0;
+	const endItem = () => {
+		if (inItem && !badItem) validOutbounds++;
+		inItem = false; badItem = false; subIndent = -1;
+	};
+	const isBadOutbound = (sec, text) => {
+		const s = replace(replace(text, /(^|[ \t]+)#.*$/, ''), /[ \t]+$/, '');
+		if (sec == 'proxies') {
+			const sm = match(s, /(^|[{, \t]|-[ \t]*)server:[ \t]*["']?([^ \t"',}]*)["']?/);
+			return sm != null && index([ '', '192.0.2.1', 'example.com' ], lc(replace(sm[2], /\]+$/, ''))) >= 0;
+		}
+		const um = match(s, /(^|[{, \t])url:[ \t]*["']?([^ \t"',}]*)["']?/);
+		return um != null && (um[2] == '' || match(lc(um[2]), /^https?:\/\/example\.com(\/|$)/) != null);
+	};
 
 	const lines = splitLines(raw);
 	for (let i = 0; i < length(lines); i++) {
@@ -290,6 +304,7 @@ function cmdPrepare(src, dst) {
 		}
 
 		if (match(line, /^tun:[ \t]*(#.*)?$/)) {
+			endItem(); outSec = ''; itemIndent = -1;
 			tunCount++;
 			inTun = true;
 			tunIndent = -1;
@@ -309,15 +324,40 @@ function cmdPrepare(src, dst) {
 						tunOff = true;
 				}
 			}
+		} else if (!match(line, /^[ \t]*(#.*)?$/)) {
+			if (!(outSec == 'proxies' && match(line, /^-([ \t]|$)/)) && match(line, /^[^ \t#]/)) {
+				endItem(); outSec = ''; itemIndent = -1;
+				if ((m = match(line, /^(proxies|proxy-providers):[ \t]*(.*)$/))) {
+					const rest = trim(replace(m[2], /(^|[ \t]+)#.*$/, ''));
+					if (rest == '' || match(rest, /^&[^ \t#]+$/))
+						outSec = m[1];
+					else if (!match(rest, /^(\[[ \t]*\]|\{[ \t]*\}|null|~)$/) && !isBadOutbound(m[1], rest))
+						validOutbounds++;
+				}
+			} else if (outSec != '') {
+				const ind = match(line, /^([ \t]*)/);
+				const ilen = ind ? length(ind[1]) : 0;
+				const trimmed = substr(line, ilen);
+				if (outSec == 'proxies' ? (match(trimmed, /^-[ \t]*(.*)$/) && (itemIndent < 0 || ilen == itemIndent)) : (itemIndent < 0 || ilen == itemIndent)) {
+					endItem(); itemIndent = ilen; inItem = true;
+				} else if (outSec == 'proxy-providers' && inItem && (subIndent < 0 || ilen < subIndent)) {
+					subIndent = ilen;
+				}
+				if (inItem && (outSec == 'proxies' || ilen == itemIndent || ilen == subIndent) && isBadOutbound(outSec, trimmed))
+					badItem = true;
+			}
 		}
 
 		push(out, '  ' + line);
 	}
+	endItem();
 
 	const tunActive = (tunCount == 1 && !tunOff);
 	const tproxyActive = (tproxyPort >= 1 && tproxyPort <= 65535);
 	if (invalid || tunCount > 1 || (tunActive && tproxyActive) || (!tunActive && !tproxyActive))
 		fail('Use a single YAML document with either a top-level tun section or tproxy-port (not both).');
+	if (!validOutbounds)
+		fail('No valid proxy nodes or providers configured. Replace the template placeholder with a real server or subscription URL.');
 
 	const uci = cursor();
 	const tunDev = getenv('TUN_DEVICE') || 'mimogate0';
