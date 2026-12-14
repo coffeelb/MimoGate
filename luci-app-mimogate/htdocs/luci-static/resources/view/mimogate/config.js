@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 'use strict';
-'require dom';
 'require rpc';
 'require ui';
 'require view';
@@ -87,12 +86,22 @@ return view.extend({
 		});
 		editor.value = savedContent;
 
-		const output = E('div', { 'style': 'margin-top:1em', 'aria-live': 'polite' });
-
-		const clearOutput = () => dom.content(output, '');
-		const showResult = (ok, message) => dom.content(output,
-			E('div', { 'class': 'alert-message ' + (ok ? 'info' : 'danger') },
-				E('pre', { 'style': 'white-space:pre-wrap; margin:0' }, message)));
+		let noticeEl = null;
+		const clearNotice = () => {
+			if (noticeEl?.parentNode)
+				noticeEl.parentNode.removeChild(noticeEl);
+			noticeEl = null;
+		};
+		const showResult = (ok, message) => {
+			clearNotice();
+			const body = ok
+				? E('p', message)
+				: E('pre', { 'style': 'white-space:pre-wrap; margin:0' }, message);
+			noticeEl = ok
+				? ui.addTimeLimitedNotification(null, body, 5000, 'info')
+				: ui.addNotification(null, body, 'danger');
+			window.scrollTo(0, 0);
+		};
 
 		if (!result?.ok)
 			showResult(false, errorText(result));
@@ -141,81 +150,48 @@ return view.extend({
 		});
 
 		const save = (apply) => guarded(async () => {
-			clearOutput();
-			let applyTimer = null;
-			const stopApplyCountdown = () => {
-				if (applyTimer != null) {
-					window.clearTimeout(applyTimer);
-					applyTimer = null;
-				}
-			};
-			if (apply) {
-				const deadline = Date.now() + (L.env.apply_rollback || 90) * 1000;
-				let ts = Date.now();
-				const tick = () => {
-					const now = Date.now();
-					ui.changes.displayStatus('notice spinning',
-						E('p', _('Applying configuration changes… %ds')
-							.format(Math.max(Math.floor((deadline - Date.now()) / 1000), 0))));
-					if (now >= deadline)
-						return;
-					applyTimer = window.setTimeout(tick, Math.max(1000 - (now - ts), 0));
-					ts = now;
-				};
-				tick();
+			clearNotice();
+			const text = editorText(editor.value);
+			const res = await saveConfig(text);
+
+			if (!res?.ok) {
+				const prefix = res?.invalid ? _('Not saved: the configuration is invalid.') + '\n\n' : '';
+				showResult(false, prefix + errorText(res));
+				return;
 			}
+
+			const finalText = typeof res.content === 'string' ? res.content : text;
+			savedContent = finalText;
+			editor.value = finalText;
+			if (!apply) {
+				showResult(true, _('Contents have been saved.'));
+				return;
+			}
+
 			try {
-				const text = editorText(editor.value);
-				const res = await saveConfig(text);
-
-				if (!res?.ok) {
-					const prefix = res?.invalid ? _('Not saved: the configuration is invalid.') + '\n\n' : '';
-					showResult(false, prefix + errorText(res));
-					return;
-				}
-
-				const finalText = typeof res.content === 'string' ? res.content : text;
-				savedContent = finalText;
-				editor.value = finalText;
-				if (!apply) {
-					showResult(true, _('Contents have been saved.'));
-					return;
-				}
-
-				try {
-					const st = await getStatus();
-					if (!st?.ok)
-						throw new Error(errorText(st));
-					const action = (st.running || st.pid) ? 'restart'
-						: st.enabled ? 'start' : null;
-					if (action) {
-						const actionRes = await serviceAction(action);
-						if (!actionRes?.ok)
-							throw new Error(errorText(actionRes));
-					}
-				}
-				catch (e) {
-					throw new Error(_('Saved, but the service failed to restart:') + '\n' + e.message);
-				}
-
-				stopApplyCountdown();
-				ui.changes.displayStatus('notice',
-					E('p', _('Configuration changes applied.')));
-				await new Promise((resolve) => window.setTimeout(resolve, (L.env.apply_display || 1.5) * 1000));
-			}
-			finally {
-				if (apply) {
-					stopApplyCountdown();
-					ui.changes.displayStatus(false);
+				const st = await getStatus();
+				if (!st?.ok)
+					throw new Error(errorText(st));
+				const action = (st.running || st.pid) ? 'restart'
+					: st.enabled ? 'start' : null;
+				if (action) {
+					const actionRes = await serviceAction(action);
+					if (!actionRes?.ok)
+						throw new Error(errorText(actionRes));
 				}
 			}
+			catch (e) {
+				throw new Error(_('Saved, but the service failed to restart:') + '\n' + e.message);
+			}
+
+			showResult(true, _('Configuration changes applied.'));
 		});
 
 		const reset = () => {
 			if (busy)
 				return;
 			editor.value = savedContent;
-			clearOutput();
+			clearNotice();
 		};
 
 		this.handleSave = save(false);
@@ -229,7 +205,6 @@ return view.extend({
 					_('Edit the Mihomo YAML configuration directly. It is validated with "mihomo -t" before it is saved.')),
 				E('div', { 'class': 'cbi-section-node', 'style': 'padding: 1em' }, [
 					editor,
-					output,
 					E('div', { 'style': 'display:flex; gap:.5em; flex-wrap:wrap; margin-top:.75em' }, [
 						E('button', { 'type': 'button', 'class': 'btn cbi-button', 'click': loadTemplate(false) }, _('Load default config')),
 						E('button', { 'type': 'button', 'class': 'btn cbi-button', 'click': loadTemplate(true) }, _('Load subscription template')),
