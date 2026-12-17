@@ -11,7 +11,7 @@
     },
     "write": {
       "ubus": {
-        "mimogate": [ "service_action", "check_config", "save_config", "set_log_level", "update_cn" ]
+        "mimogate": [ "service_action", "check_config", "save_config", "check_nodes", "set_log_level", "update_cn" ]
       },
       "uci": [ "mimogate" ]
     }

@@ -1,17 +1,6 @@
 mode: rule
 ipv6: true
 
-proxies:
-  - name: main-out
-    type: hysteria2
-    server: 192.0.2.1
-    port: 443
-    password: ""
-    up: "80 Mbps"
-    down: "80 Mbps"
-    sni: example.com
-    skip-cert-verify: false
-
 dns:
   enable: true
   listen: 127.0.0.1:1053

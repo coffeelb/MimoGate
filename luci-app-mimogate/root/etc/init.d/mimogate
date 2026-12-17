@@ -81,13 +81,23 @@ fail_start() {
 	restore_dnsmasq "$(dnsmasq_conf)"
 }
 
+cleanup_tun() {
+	local i=0
+	[ -d "/sys/class/net/$TUN_DEVICE" ] || return 0
+	ip link set "$TUN_DEVICE" down 2>/dev/null
+	ip tuntap del mode tun name "$TUN_DEVICE" 2>/dev/null
+	while [ -d "/sys/class/net/$TUN_DEVICE" ] && [ "$i" -lt 50 ]; do
+		i=$((i + 1))
+		ucode -e 'sleep(100)' 2>/dev/null || sleep 1
+		ip link set "$TUN_DEVICE" down 2>/dev/null
+		ip tuntap del mode tun name "$TUN_DEVICE" 2>/dev/null
+	done
+}
+
 rollback_start() {
 	rm -f "$RUNTIME_CONFIG" "$RUN_DIR/mimogate.nft" "$RUN_DIR/mimogate.dnsmasq.tmp"
 	clear_routing
-	if [ "${PROXY_MODE:-}" = tun ]; then
-		ip link set "$TUN_DEVICE" down 2>/dev/null
-		ip tuntap del mode tun name "$TUN_DEVICE" 2>/dev/null
-	fi
+	[ "${PROXY_MODE:-}" != tun ] || cleanup_tun
 	fail_start "$1"
 }
 
@@ -129,7 +139,7 @@ update_cn() (
 )
 
 start_service() {
-	local enabled PROXY_MODE IPV6_ENABLE DNS_PORT dnsmasq_file
+	local enabled src_config PROXY_MODE IPV6_ENABLE DNS_PORT dnsmasq_file
 	config_load mimogate
 	config_get_bool enabled config enabled 0
 	[ "$enabled" = 1 ] || {
@@ -144,23 +154,26 @@ start_service() {
 		return 1
 	}
 
-	if [ ! -x "$CORE" ] || [ ! -s "$CONFIG" ]; then
-		fail_start "Missing Mihomo executable or configuration at $CONFIG."
+	src_config="$CONFIG"
+	[ -s "$src_config" ] || src_config=/usr/share/mimogate/config.default.yaml
+
+	if [ ! -x "$CORE" ] || [ ! -s "$src_config" ]; then
+		fail_start "Missing Mihomo executable or configuration at $src_config."
 		return 1
 	fi
 
 	local check_out
 	if ! TUN_DEVICE="$TUN_DEVICE" CORE_MARK="$((CORE_MARK))" \
-		ucode "$CONFIG_HELPER" prepare "$CONFIG" "$RUNTIME_CONFIG" 2>>"$LOG_FILE" ||
+		ucode "$CONFIG_HELPER" prepare "$src_config" "$RUNTIME_CONFIG" 2>>"$LOG_FILE" ||
 		! chmod 0600 "$RUNTIME_CONFIG"; then
 		rm -f "$RUNTIME_CONFIG"
-		fail_start 'Runtime configuration check failed. Review the error above or verify it on the Configuration editor page.'
+		fail_start 'Runtime configuration check failed. Review the error above or verify settings and nodes.'
 		return 1
 	fi
 	if ! check_out="$(SKIP_SYSTEM_IPV6_CHECK=1 "$CORE" -t -d "$WORKDIR" -f "$RUNTIME_CONFIG" 2>&1)"; then
 		rm -f "$RUNTIME_CONFIG"
 		[ -z "$check_out" ] || printf '%s\n' "$check_out" >> "$LOG_FILE"
-		fail_start 'Runtime configuration check failed. Review the error above or verify it on the Configuration editor page.'
+		fail_start 'Runtime configuration check failed. Review the error above or verify settings and nodes.'
 		return 1
 	fi
 
@@ -177,10 +190,15 @@ start_service() {
 	ensure_fw4_rules
 
 	if [ "$PROXY_MODE" = tun ]; then
-		ip tuntap add mode tun user root name "$TUN_DEVICE" 2>/dev/null
-		ip addr flush dev "$TUN_DEVICE" 2>/dev/null
-		ip link set "$TUN_DEVICE" up 2>>"$LOG_FILE" || {
-			rollback_start "Failed to bring up $TUN_DEVICE."
+		cleanup_tun
+		if [ -d "/sys/class/net/$TUN_DEVICE" ]; then
+			rollback_start "Timed out waiting for $TUN_DEVICE to be released."
+			return 1
+		fi
+		ip tuntap add mode tun user root name "$TUN_DEVICE" 2>>"$LOG_FILE" &&
+			ip addr flush dev "$TUN_DEVICE" 2>/dev/null &&
+			ip link set "$TUN_DEVICE" up 2>>"$LOG_FILE" || {
+			rollback_start "Failed to create or bring up $TUN_DEVICE."
 			return 1
 		}
 		set -- default dev "$TUN_DEVICE"
@@ -279,8 +297,7 @@ service_started() {
 }
 
 service_stopped() {
-	ip link set "$TUN_DEVICE" down 2>/dev/null
-	ip tuntap del mode tun name "$TUN_DEVICE" 2>/dev/null
+	cleanup_tun
 }
 
 reload_service() {

@@ -8,8 +8,11 @@ import { connect } from 'ubus';
 const DEFAULT_PORTS_FILE = '/usr/share/mimogate/proxy-ports.default';
 const DEFAULT_PANEL_URL = 'https://github.com/Zephyruso/zashboard/releases/latest/download/dist-no-fonts.zip';
 const DEFAULT_DIRECT_DNS = '223.5.5.5';
+const DEFAULT_HEALTH_URL = 'https://www.gstatic.com/generate_204';
 const CN_CACHE = '/etc/mimogate/cn.nft';
 const CN_DEFAULT = '/usr/share/mimogate/cn.nft';
+
+const RESERVED_NAMES = [ 'direct', 'reject', 'reject-drop', 'pass', 'compatible', 'main-out', 'auto' ];
 
 function fail(msg) {
 	warn(msg + '\n');
@@ -32,6 +35,10 @@ function unquoteYaml(s) {
 	else if (match(s, /^'.*'$/))
 		s = substr(s, 1, length(s) - 2);
 	return trim(s);
+}
+
+function nonEmpty(v) {
+	return type(v) == 'string' ? length(trim(v)) > 0 : (v != null && v != '');
 }
 
 function validIpv4(s) {
@@ -110,6 +117,19 @@ function parsePortRange(tok, sep, forceRange) {
 	return (forceRange || a != b) ? sprintf('%d%s%d', a, sep, b) : sprintf('%d', a);
 }
 
+function parseSeconds(val, minVal, label, field) {
+	const raw = trim('' + (val ?? ''));
+	if (!length(raw))
+		return null;
+	const m = match(raw, /^([0-9]+)[sS]?$/);
+	if (!m)
+		fail((label || 'Node') + ': invalid ' + field + ' "' + raw + '".');
+	const n = int(m[1]);
+	if (n < minVal)
+		fail((label || 'Node') + ': ' + field + ' must be at least ' + minVal + 's.');
+	return n;
+}
+
 function maskCidr4(cidr) {
 	const parts = split(cidr, '/');
 	if (length(parts) != 2 || !match(parts[1], /^[0-9]+$/))
@@ -162,6 +182,372 @@ function unique(arr) {
 	return out;
 }
 
+function isPlaceholderHost(val) {
+	if (type(val) != 'string')
+		return true;
+	const host = lc(trim(replace(val, /\]+$/, '')));
+	return index([ '', '192.0.2.1', 'example.com' ], host) >= 0;
+}
+
+function requireServer(val, label) {
+	const s = trim('' + (val ?? ''));
+	if (!length(s) || isPlaceholderHost(s))
+		fail((label || 'Node') + ': server address is required.');
+	return s;
+}
+
+function parseNodePort(val, label) {
+	const p = int(val ?? 0);
+	if (p < 1 || p > 65535)
+		fail((label || 'Node') + ': server port must be between 1 and 65535.');
+	return p;
+}
+
+function applyMihomoTransport(ob, node, label) {
+	const tr = lc(trim('' + (node.transport ?? '')));
+	if (!length(tr) || tr == 'tcp')
+		return;
+	if (tr == 'ws') {
+		ob.network = 'ws';
+		const wsOpts = { path: nonEmpty(node.ws_path) ? trim('' + node.ws_path) : '/' };
+		if (nonEmpty(node.ws_host))
+			wsOpts.headers = { Host: trim('' + node.ws_host) };
+		ob['ws-opts'] = wsOpts;
+		return;
+	}
+	if (tr == 'grpc') {
+		ob.network = 'grpc';
+		const grpcOpts = {};
+		if (nonEmpty(node.grpc_service_name))
+			grpcOpts['grpc-service-name'] = trim('' + node.grpc_service_name);
+		ob['grpc-opts'] = grpcOpts;
+		return;
+	}
+	if (tr == 'httpupgrade') {
+		ob.network = 'ws';
+		const wsOpts = {
+			path: nonEmpty(node.httpupgrade_path) ? trim('' + node.httpupgrade_path) : '/',
+			'v2ray-http-upgrade': true
+		};
+		if (nonEmpty(node.httpupgrade_host))
+			wsOpts.headers = { Host: trim('' + node.httpupgrade_host) };
+		ob['ws-opts'] = wsOpts;
+		return;
+	}
+	fail(label + ': unsupported transport "' + tr + '".');
+}
+
+function applyMihomoTlsFields(ob, node, sniKey, allowUtls) {
+	if (nonEmpty(node.tls_sni))
+		ob[sniKey] = trim('' + node.tls_sni);
+	if (node.tls_insecure == '1')
+		ob['skip-cert-verify'] = true;
+	if (nonEmpty(node.tls_alpn)) {
+		const alpn = splitTokens(node.tls_alpn);
+		if (length(alpn))
+			ob.alpn = alpn;
+	}
+	if (allowUtls && node.utls_enabled == '1')
+		ob['client-fingerprint'] = trim('' + (node.utls_fingerprint ?? '')) || 'chrome';
+}
+
+function compileRawNode(label, rawText) {
+	const text = replace(replace('' + (rawText ?? ''), /^\xef\xbb\xbf/, ''), /\r\n/g, '\n');
+	const trimmed = trim(text);
+	if (!length(trimmed))
+		fail(label + ': raw proxy YAML/JSON is required.');
+
+	if (substr(trimmed, 0, 1) == '{') {
+		let obj;
+		try {
+			obj = json(trimmed);
+		} catch (e) {
+			fail(label + ': invalid raw JSON: ' + e);
+		}
+		if (type(obj) != 'object' || type(obj.type) != 'string' || !length(trim(obj.type)))
+			fail(label + ': raw JSON must be an object with a valid "type" field.');
+		const rt = lc(trim(obj.type));
+		if (index([ 'direct', 'reject', 'reject-drop', 'pass', 'compatible' ], rt) >= 0)
+			fail(label + ': raw proxy type "' + rt + '" cannot be used as a proxy node.');
+		if (obj.server != null && isPlaceholderHost(obj.server))
+			fail(label + ': replace placeholder server in raw configuration.');
+		obj.name = label;
+		return { name: label, kind: 'json', data: obj };
+	}
+
+	const rawLines = splitLines(text);
+	const kept = [];
+	let baseIndent = -1;
+	let hasType = false;
+	let firstDone = false;
+
+	for (let i = 0; i < length(rawLines); i++) {
+		let line = rawLines[i];
+		if (match(line, /^[ \t]*(#.*)?$/))
+			continue;
+		if (match(line, /^(---|\.\.\.|%)/))
+			fail(label + ': raw proxy YAML must be a single mapping object.');
+		if (!firstDone) {
+			firstDone = true;
+			const dm = match(line, /^([ \t]*)-([ \t]+.*)$/);
+			if (dm)
+				line = dm[1] + ' ' + dm[2];
+		}
+		const ind = match(line, /^([ \t]*)/);
+		const ilen = ind ? length(ind[1]) : 0;
+		if (baseIndent < 0 || ilen < baseIndent)
+			baseIndent = ilen;
+		push(kept, line);
+	}
+	if (!length(kept))
+		fail(label + ': raw proxy YAML/JSON is required.');
+
+	const normLines = [];
+	let skipNameBlock = false;
+	for (let line in kept) {
+		const s = substr(line, baseIndent);
+		const isTop = match(s, /^[^ \t#]/) != null;
+		if (isTop) {
+			skipNameBlock = false;
+			if (match(s, /^name:[ \t]*(.*)$/)) {
+				skipNameBlock = true;
+				continue;
+			}
+			let m;
+			if ((m = match(s, /^type:[ \t]*(.*)$/))) {
+				const rt = lc(unquoteYaml(m[1]));
+				if (index([ '', 'direct', 'reject', 'reject-drop', 'pass', 'compatible' ], rt) >= 0)
+					fail(label + ': raw proxy type "' + rt + '" cannot be used as a proxy node.');
+				hasType = true;
+			}
+			if ((m = match(s, /^server:[ \t]*(.*)$/))) {
+				if (isPlaceholderHost(unquoteYaml(m[1])))
+					fail(label + ': replace placeholder server in raw configuration.');
+			}
+		} else if (skipNameBlock) {
+			continue;
+		}
+		push(normLines, s);
+	}
+	if (!hasType)
+		fail(label + ': raw proxy YAML must include a valid "type" field.');
+	return { name: label, kind: 'yaml', lines: normLines };
+}
+
+function compileNode(node) {
+	if (type(node) != 'object')
+		fail('Invalid proxy node definition.');
+	const label = trim('' + (node.label ?? ''));
+	if (!length(label))
+		fail('Node name is required.');
+	if (index(RESERVED_NAMES, lc(label)) >= 0)
+		fail(label + ': reserved name cannot be used for a proxy node.');
+
+	const t = lc(trim('' + (node.type ?? '')));
+	if (!length(t))
+		fail(label + ': protocol type is required.');
+
+	if (t == 'raw')
+		return compileRawNode(label, node.raw_yaml ?? node.raw_json);
+
+	const server = requireServer(node.server, label);
+	const port = parseNodePort(node.server_port, label);
+
+	if (t == 'hysteria2') {
+		if (!nonEmpty(node.password))
+			fail(label + ': password is required.');
+		const ob = {
+			name: label,
+			type: 'hysteria2',
+			server,
+			port,
+			password: '' + node.password
+		};
+		if (nonEmpty(node.server_ports)) {
+			const hops = map(splitTokens(node.server_ports), tok =>
+				parsePortRange(tok, '-', false) || fail(label + ': invalid port hopping entry "' + tok + '".'));
+			if (length(hops)) {
+				ob.ports = join(',', unique(hops));
+				const hopSec = parseSeconds(node.hop_interval, 5, label, 'hop interval');
+				if (hopSec != null)
+					ob['hop-interval'] = hopSec;
+			}
+		}
+		const up = int(node.up_mbps ?? 0);
+		const down = int(node.down_mbps ?? 0);
+		if (up > 0) ob.up = sprintf('%d Mbps', up);
+		if (down > 0) ob.down = sprintf('%d Mbps', down);
+		if (node.obfs_type == 'salamander' && nonEmpty(node.obfs_password)) {
+			ob.obfs = 'salamander';
+			ob['obfs-password'] = '' + node.obfs_password;
+		}
+		applyMihomoTlsFields(ob, node, 'sni', true);
+		return { name: label, kind: 'json', data: ob };
+	}
+
+	const applyTfo = ob => {
+		if (node.tcp_fast_open == '1')
+			ob.tfo = true;
+		return ob;
+	};
+
+	if (t == 'vless') {
+		const uuid = trim('' + (node.uuid ?? ''));
+		if (!length(uuid))
+			fail(label + ': UUID is required.');
+		const ob = { name: label, type: 'vless', server, port, uuid, udp: true };
+		if (nonEmpty(node.flow))
+			ob.flow = trim('' + node.flow);
+		if (nonEmpty(node.packet_encoding))
+			ob['packet-encoding'] = trim('' + node.packet_encoding);
+		applyMihomoTransport(ob, node, label);
+
+		const sec = lc(trim('' + (node.security ?? 'tls')));
+		if (sec == 'reality') {
+			const pk = trim('' + (node.reality_public_key ?? ''));
+			if (!length(pk))
+				fail(label + ': Reality public key is required.');
+			ob.tls = true;
+			if (nonEmpty(node.tls_sni))
+				ob.servername = trim('' + node.tls_sni);
+			ob['client-fingerprint'] = trim('' + (node.utls_fingerprint ?? '')) || 'chrome';
+			const rOpts = { 'public-key': pk };
+			if (nonEmpty(node.reality_short_id))
+				rOpts['short-id'] = trim('' + node.reality_short_id);
+			ob['reality-opts'] = rOpts;
+		} else if (sec == 'tls') {
+			ob.tls = true;
+			applyMihomoTlsFields(ob, node, 'servername', true);
+		} else {
+			ob.tls = false;
+		}
+		return { name: label, kind: 'json', data: applyTfo(ob) };
+	}
+
+	if (t == 'trojan') {
+		if (!nonEmpty(node.password))
+			fail(label + ': password is required.');
+		const ob = { name: label, type: 'trojan', server, port, password: '' + node.password, udp: true };
+		applyMihomoTransport(ob, node, label);
+		applyMihomoTlsFields(ob, node, 'sni', true);
+		return { name: label, kind: 'json', data: applyTfo(ob) };
+	}
+
+	if (t == 'shadowsocks') {
+		const cipher = trim('' + (node.method ?? ''));
+		if (!length(cipher))
+			fail(label + ': encryption method is required.');
+		if (!nonEmpty(node.password))
+			fail(label + ': password is required.');
+		return {
+			name: label,
+			kind: 'json',
+			data: applyTfo({ name: label, type: 'ss', server, port, cipher, password: '' + node.password, udp: true })
+		};
+	}
+
+	if (t == 'tuic') {
+		const uuid = trim('' + (node.uuid ?? ''));
+		if (!length(uuid))
+			fail(label + ': UUID is required.');
+		const ob = { name: label, type: 'tuic', server, port, uuid, udp: true };
+		if (nonEmpty(node.password))
+			ob.password = '' + node.password;
+		if (nonEmpty(node.congestion_control))
+			ob['congestion-controller'] = trim('' + node.congestion_control);
+		if (nonEmpty(node.udp_relay_mode))
+			ob['udp-relay-mode'] = trim('' + node.udp_relay_mode);
+		if (node.zero_rtt_handshake == '1')
+			ob['reduce-rtt'] = true;
+		applyMihomoTlsFields(ob, node, 'sni', false);
+		return { name: label, kind: 'json', data: ob };
+	}
+
+	if (t == 'anytls') {
+		if (!nonEmpty(node.password))
+			fail(label + ': password is required.');
+		const ob = { name: label, type: 'anytls', server, port, password: '' + node.password, udp: true };
+		const checkSec = parseSeconds(node.idle_session_check_interval, 1, label, 'idle check interval');
+		if (checkSec != null)
+			ob['idle-session-check-interval'] = checkSec;
+		const timeoutSec = parseSeconds(node.idle_session_timeout, 1, label, 'idle session timeout');
+		if (timeoutSec != null)
+			ob['idle-session-timeout'] = timeoutSec;
+		const minIdle = int(node.min_idle_session ?? 0);
+		if (minIdle > 0)
+			ob['min-idle-session'] = minIdle;
+		applyMihomoTlsFields(ob, node, 'sni', true);
+		return { name: label, kind: 'json', data: applyTfo(ob) };
+	}
+
+	if (t == 'socks') {
+		const ob = { name: label, type: 'socks5', server, port, udp: true };
+		if (nonEmpty(node.username))
+			ob.username = '' + node.username;
+		if (nonEmpty(node.password))
+			ob.password = '' + node.password;
+		return { name: label, kind: 'json', data: applyTfo(ob) };
+	}
+
+	if (t == 'http') {
+		const ob = { name: label, type: 'http', server, port };
+		if (nonEmpty(node.username))
+			ob.username = '' + node.username;
+		if (nonEmpty(node.password))
+			ob.password = '' + node.password;
+		if (node.tls == '1') {
+			ob.tls = true;
+			applyMihomoTlsFields(ob, node, 'sni', false);
+		}
+		return { name: label, kind: 'json', data: applyTfo(ob) };
+	}
+
+	fail(label + ': unsupported protocol "' + t + '".');
+}
+
+function compileSubscription(sub, nodeNameMap) {
+	if (type(sub) != 'object')
+		fail('Invalid subscription definition.');
+	const name = trim('' + (sub.name ?? ''));
+	if (!match(name, /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/))
+		fail((name || 'Subscription') + ': name must start with a letter/digit and contain only letters, digits, "_" or "-".');
+	const url = trim('' + (sub.url ?? ''));
+	if (!match(lc(url), /^https?:\/\/[^ \t\r\n]+$/) || match(lc(url), /^https?:\/\/example\.com(\/|$)/))
+		fail(name + ': enter a valid HTTP(S) subscription URL.');
+
+	let interval = 86400;
+	if (nonEmpty(sub.interval)) {
+		const iv = trim('' + sub.interval);
+		if (!match(iv, /^[0-9]+$/) || int(iv) < 60)
+			fail(name + ': update interval must be at least 60 seconds.');
+		interval = int(iv);
+	}
+
+	const proxy = trim('' + (sub.proxy ?? 'DIRECT')) || 'DIRECT';
+	if (proxy != 'DIRECT' && !nodeNameMap[proxy])
+		fail(name + ': pull proxy "' + proxy + '" is not an enabled manual node.');
+
+	const provider = {
+		type: 'http',
+		url,
+		path: './providers/' + name + '.yaml',
+		interval,
+		proxy,
+		'health-check': {
+			enable: true,
+			url: DEFAULT_HEALTH_URL,
+			interval: 300,
+			lazy: true
+		}
+	};
+	if (nonEmpty(sub.filter))
+		provider.filter = trim('' + sub.filter);
+	if (nonEmpty(sub.exclude_filter))
+		provider['exclude-filter'] = trim('' + sub.exclude_filter);
+
+	return { name, data: provider };
+}
+
 function extractMatchTarget(ruleText) {
 	const val = unquoteYaml(ruleText);
 	const m = match(val, /^MATCH[ \t]*,[ \t]*([^,]+)(,.*)?$/i);
@@ -189,7 +575,8 @@ function inspectFields(path) {
 	let rawFakeIp6 = '';
 	let matchTarget = '';
 	let firstGroupName = '';
-	let firstProxyName = '';
+	let hasProxyGroups = false;
+	let hasProfile = false;
 
 	let wrapped = false;
 	let inTun = false;
@@ -198,7 +585,6 @@ function inspectFields(path) {
 	let dnsIndent = -1;
 	let inRules = false;
 	let inGroups = false;
-	let inProxies = false;
 
 	const lines = splitLines(raw);
 	for (let i = 0; i < length(lines); i++) {
@@ -217,7 +603,6 @@ function inspectFields(path) {
 			inDns = false;
 			inRules = false;
 			inGroups = false;
-			inProxies = false;
 		}
 		if (wrapped && substr(line, 0, 2) == '  ')
 			line = substr(line, 2);
@@ -229,7 +614,6 @@ function inspectFields(path) {
 			if (!isSeqItem) {
 				inRules = false;
 				inGroups = false;
-				inProxies = false;
 			}
 		}
 
@@ -269,6 +653,10 @@ function inspectFields(path) {
 						tunOff = false;
 				}
 			}
+			continue;
+		}
+		if (match(line, /^profile:([ \t]|$)/)) {
+			hasProfile = true;
 			continue;
 		}
 		if (match(line, /^dns:[ \t]*(&[^ \t#]+[ \t]*)?(#.*)?$/)) {
@@ -327,6 +715,8 @@ function inspectFields(path) {
 		}
 		if ((m = match(line, /^proxy-groups:[ \t]*(.*)$/))) {
 			const rest = trim(replace(m[1], /(^|[ \t]+)#.*$/, ''));
+			if (!match(rest, /^(\[[ \t]*\]|null|~)$/))
+				hasProxyGroups = true;
 			if (rest == '' || match(rest, /^&[^ \t#]+$/))
 				inGroups = true;
 			else if (firstGroupName == '' && (m = match(rest, /name:[ \t]*["']?([^"',}\]]+)["']?/)))
@@ -338,22 +728,6 @@ function inspectFields(path) {
 				const nm = unquoteYaml(m[2]);
 				if (nm != '')
 					firstGroupName = nm;
-			}
-			continue;
-		}
-		if ((m = match(line, /^proxies:[ \t]*(.*)$/))) {
-			const rest = trim(replace(m[1], /(^|[ \t]+)#.*$/, ''));
-			if (rest == '' || match(rest, /^&[^ \t#]+$/))
-				inProxies = true;
-			else if (firstProxyName == '' && (m = match(rest, /name:[ \t]*["']?([^"',}\]]+)["']?/)))
-				firstProxyName = trim(m[1]);
-			continue;
-		}
-		if (inProxies && !match(line, /^[ \t]*(#.*)?$/)) {
-			if (firstProxyName == '' && (m = match(line, /^[ \t]*(-[ \t]+)?name:[ \t]*(.*)$/))) {
-				const nm = unquoteYaml(m[2]);
-				if (nm != '')
-					firstProxyName = nm;
 			}
 			continue;
 		}
@@ -382,9 +756,9 @@ function inspectFields(path) {
 		}
 	}
 
-	const proxyTarget = matchTarget || firstGroupName || firstProxyName || '';
+	const proxyTarget = matchTarget || firstGroupName || (!hasProxyGroups ? 'main-out' : '');
 
-	return { proxyMode, tproxyPort, yamlIpv6, dnsPort, fakeIp4, fakeIp6, proxyTarget };
+	return { proxyMode, tproxyPort, yamlIpv6, dnsPort, fakeIp4, fakeIp6, proxyTarget, hasProxyGroups, hasProfile };
 }
 
 function parseClientSets(uci, opts) {
@@ -407,20 +781,97 @@ function parseClientSets(uci, opts) {
 	return { macs: unique(macs), ip4s: unique(ip4s), ip6s: unique(ip6s) };
 }
 
-function cmdPrepare(src, dst) {
+function loadOverrides(overridePath) {
+	const path = overridePath || getenv('OVERRIDE_FILE');
+	if (!path)
+		return null;
+	const raw = fs.readfile(path);
+	if (raw == null)
+		fail('Could not read override file.');
+	let ov;
+	try {
+		ov = json(raw);
+	} catch (e) {
+		fail('Invalid override JSON: ' + e);
+	}
+	return type(ov) == 'object' ? ov : null;
+}
+
+function collectSources(uci, ov, checkSkeleton) {
+	const rawNodes = [];
+	const rawSubs = [];
+	if (type(ov?.nodes) == 'array') {
+		for (let n in ov.nodes)
+			push(rawNodes, n);
+	} else {
+		uci.foreach('mimogate', 'node', sec => { push(rawNodes, sec); });
+	}
+	if (type(ov?.subscriptions) == 'array') {
+		for (let s in ov.subscriptions)
+			push(rawSubs, s);
+	} else {
+		uci.foreach('mimogate', 'subscription', sec => { push(rawSubs, sec); });
+	}
+
+	const compiledNodes = [];
+	const nodeNames = {};
+	for (let n in rawNodes) {
+		if (type(n) != 'object' || n.enabled == '0')
+			continue;
+		const built = compileNode(n);
+		if (nodeNames[built.name])
+			fail('Duplicate proxy node name: ' + built.name);
+		nodeNames[built.name] = true;
+		push(compiledNodes, built);
+	}
+
+	const compiledSubs = [];
+	const subNames = {};
+	for (let s in rawSubs) {
+		if (type(s) != 'object' || s.enabled == '0')
+			continue;
+		const built = compileSubscription(s, nodeNames);
+		if (subNames[built.name])
+			fail('Duplicate subscription name: ' + built.name);
+		subNames[built.name] = true;
+		push(compiledSubs, built);
+	}
+
+	if (!length(compiledNodes) && !length(compiledSubs)) {
+		if (checkSkeleton) {
+			push(compiledNodes, {
+				name: 'mimogate-skeleton',
+				kind: 'json',
+				data: { name: 'mimogate-skeleton', type: 'socks5', server: '127.0.0.1', port: 1080 }
+			});
+		} else {
+			fail('No enabled proxy nodes or subscriptions. Enable at least one on the Node management page.');
+		}
+	}
+
+	return { nodes: compiledNodes, subs: compiledSubs };
+}
+
+function cmdPrepare(src, dst, opts) {
 	const raw = fs.readfile(src);
 	if (raw == null)
 		fail('Could not read configuration file: ' + src);
 
 	const info = inspectFields(src);
 	const uci = cursor();
-	const inboundMode = lc(trim('' + (getenv('INBOUND_MODE') ?? uci.get('mimogate', 'config', 'inbound_mode') ?? 'tproxy')));
+	const ov = loadOverrides(opts?.override);
+	const cfgOpt = (k, def) => ov?.[k] ?? uci.get('mimogate', 'config', k) ?? def;
+	const checkSkeleton = !!opts?.skeleton || getenv('CHECK_SKELETON') == '1';
+
+	const inboundMode = lc(trim('' + (getenv('INBOUND_MODE') ?? cfgOpt('inbound_mode', 'tproxy'))));
 	if (inboundMode != 'tproxy' && inboundMode != 'tun')
 		fail('Inbound mode must be "tproxy" or "tun".');
 
 	const tproxyPort = 7893;
 	if (inboundMode == 'tproxy' && info.dnsPort == tproxyPort)
 		fail('TProxy listen port cannot conflict with DNS listen port (' + tproxyPort + ').');
+
+	const sources = collectSources(uci, ov, checkSkeleton);
 
 	const gcl = parseClientSets(uci, [ 'global_clients' ]);
 	const gCidrs = [ ...gcl.ip4s, ...gcl.ip6s ];
@@ -435,13 +886,8 @@ function cmdPrepare(src, dst) {
 
 	const out = [ 'x-mimogate-config: &mimogateConfig' ];
 	let invalid = false;
-	let outSec = '', itemIndent = -1, subIndent = -1, inItem = false, badItem = false, validOutbounds = 0;
 	let inRulesSec = false, rulesPending = false, rulesInjected = false;
 
-	const endItem = () => {
-		if (inItem && !badItem) validOutbounds++;
-		inItem = false; badItem = false; subIndent = -1;
-	};
 	const flushPendingRules = (indent) => {
 		if (!rulesPending)
 			return;
@@ -449,15 +895,6 @@ function cmdPrepare(src, dst) {
 			push(out, '  ' + indent + '- ' + sprintf('%J', r));
 		rulesPending = false;
 		rulesInjected = true;
-	};
-	const isBadOutbound = (sec, text) => {
-		const s = replace(replace(text, /(^|[ \t]+)#.*$/, ''), /[ \t]+$/, '');
-		if (sec == 'proxies') {
-			const sm = match(s, /(^|[{, \t]|-[ \t]*)server:[ \t]*["']?([^ \t"',}]*)["']?/);
-			return sm != null && index([ '', '192.0.2.1', 'example.com' ], lc(replace(sm[2], /\]+$/, ''))) >= 0;
-		}
-		const um = match(s, /(^|[{, \t])url:[ \t]*["']?([^ \t"',}]*)["']?/);
-		return um != null && (um[2] == '' || match(lc(um[2]), /^https?:\/\/example\.com(\/|$)/) != null);
 	};
 
 	const lines = splitLines(raw);
@@ -477,6 +914,10 @@ function cmdPrepare(src, dst) {
 				flushPendingRules('  ');
 				inRulesSec = false;
 			}
+			if (match(line, /^proxies:([ \t]|$)/))
+				fail('Proxy nodes are managed on the Node management page. Remove proxies from the YAML configuration.');
+			if (match(line, /^proxy-providers:([ \t]|$)/))
+				fail('Subscriptions are managed on the Node management page. Remove proxy-providers from the YAML configuration.');
 			if (match(line, /^(tproxy-port|tun):([ \t]|$)/))
 				fail('TProxy and TUN settings are managed on the Proxy settings page. Remove tproxy-port and tun from the YAML configuration.');
 			if (match(line, /^log-level:([ \t]|$)/))
@@ -489,7 +930,6 @@ function cmdPrepare(src, dst) {
 
 		let m;
 		if (wantRules && !rulesInjected && (m = match(line, /^rules:[ \t]*(.*)$/))) {
-			endItem(); outSec = ''; itemIndent = -1;
 			const rest = trim(replace(m[1], /(^|[ \t]+)#.*$/, ''));
 			let fm;
 			if (rest == '[]' || rest == 'null' || rest == '~' || match(rest, /^\[[ \t]*\]$/)) {
@@ -517,53 +957,33 @@ function cmdPrepare(src, dst) {
 			continue;
 		}
 
-		if (!match(line, /^[ \t]*(#.*)?$/)) {
-			if (!(outSec == 'proxies' && isSeqStart) && isTopLevel) {
-				endItem(); outSec = ''; itemIndent = -1;
-				if ((m = match(line, /^(proxies|proxy-providers):[ \t]*(.*)$/))) {
-					const rest = trim(replace(m[2], /(^|[ \t]+)#.*$/, ''));
-					if (rest == '' || match(rest, /^&[^ \t#]+$/))
-						outSec = m[1];
-					else if (!match(rest, /^(\[[ \t]*\]|\{[ \t]*\}|null|~)$/) && !isBadOutbound(m[1], rest))
-						validOutbounds++;
-				}
-			} else if (outSec != '') {
-				const ind = match(line, /^([ \t]*)/);
-				const ilen = ind ? length(ind[1]) : 0;
-				const trimmed = substr(line, ilen);
-				if (outSec == 'proxies' ? (match(trimmed, /^-[ \t]*(.*)$/) && (itemIndent < 0 || ilen == itemIndent)) : (itemIndent < 0 || ilen == itemIndent)) {
-					endItem(); itemIndent = ilen; inItem = true;
-				} else if (outSec == 'proxy-providers' && inItem && (subIndent < 0 || ilen < subIndent)) {
-					subIndent = ilen;
-				}
-				if (inItem && (outSec == 'proxies' || ilen == itemIndent || ilen == subIndent) && isBadOutbound(outSec, trimmed))
-					badItem = true;
-			}
-		}
-
 		push(out, '  ' + line);
 	}
-	endItem();
 	if (inRulesSec)
 		flushPendingRules('  ');
 
 	if (invalid)
 		fail('Use a single YAML document.');
-	if (!validOutbounds)
-		fail('No valid proxy nodes or providers configured. Replace the template placeholder with a real server or subscription URL.');
 
 	const tunDev = getenv('TUN_DEVICE') || 'mimogate0';
 	const coreMark = int(getenv('CORE_MARK') || '536870912');
-	const panelEnabled = (getenv('PANEL_ENABLED') ?? uci.get('mimogate', 'config', 'panel_enabled')) == '1';
-	const rawPort = int(getenv('PANEL_PORT') ?? uci.get('mimogate', 'config', 'panel_port') ?? '9090');
+	const panelEnabled = (getenv('PANEL_ENABLED') ?? cfgOpt('panel_enabled', '0')) == '1';
+	const rawPort = int(getenv('PANEL_PORT') ?? cfgOpt('panel_port', '9090'));
 	const panelPort = (rawPort >= 1 && rawPort <= 65535) ? rawPort : 9090;
-	const panelSecret = getenv('PANEL_SECRET') ?? uci.get('mimogate', 'config', 'panel_secret') ?? '';
+	const panelSecret = getenv('PANEL_SECRET') ?? cfgOpt('panel_secret', '');
 	const panelUrl = getenv('PANEL_URL') || DEFAULT_PANEL_URL;
-	let logLevel = lc(trim('' + (getenv('LOG_LEVEL') ?? uci.get('mimogate', 'config', 'log_level') ?? '')));
+	let logLevel = lc(trim('' + (getenv('LOG_LEVEL') ?? cfgOpt('log_level', ''))));
 	if (index([ 'error', 'warning', 'info', 'debug' ], logLevel) < 0)
 		logLevel = 'warning';
 
 	push(out, '<<: *mimogateConfig', 'routing-mark: ' + coreMark, 'log-level: ' + logLevel);
+
+	if (!info.hasProfile) {
+		push(out,
+			'profile:',
+			'  store-selected: true'
+		);
+	}
 
 	if (panelEnabled) {
 		push(out,
@@ -594,8 +1014,6 @@ function cmdPrepare(src, dst) {
 			'  enable: true',
 			'  device: ' + tunDev,
 			'  stack: system',
-			'  gso: true',
-			'  gso-max-size: 65536',
 			'  auto-route: false',
 			'  auto-redirect: false',
 			'  auto-detect-interface: true',
@@ -603,6 +1021,62 @@ function cmdPrepare(src, dst) {
 			'    - any:53',
 			'    - tcp://any:53'
 		);
+	}
+
+	if (length(sources.nodes)) {
+		push(out, 'proxies:');
+		for (let n in sources.nodes) {
+			if (n.kind == 'json') {
+				push(out, '  - ' + sprintf('%J', n.data));
+			} else {
+				push(out, '  - name: ' + sprintf('%J', n.name));
+				for (let l in n.lines)
+					push(out, '    ' + l);
+			}
+		}
+	}
+
+	if (length(sources.subs)) {
+		push(out, 'proxy-providers:');
+		for (let s in sources.subs)
+			push(out, '  ' + sprintf('%J', s.name) + ': ' + sprintf('%J', s.data));
+	}
+
+	if (!info.hasProxyGroups) {
+		const nodeNames = map(sources.nodes, n => n.name);
+		const subNames = map(sources.subs, s => s.name);
+		const multi = (length(nodeNames) > 1 || length(subNames) > 0);
+		const groups = [];
+		const mainGroup = { name: 'main-out', type: 'select' };
+		const mainProxies = [];
+		if (multi)
+			push(mainProxies, 'auto');
+		for (let nm in nodeNames)
+			push(mainProxies, nm);
+		if (length(mainProxies))
+			mainGroup.proxies = mainProxies;
+		if (length(subNames))
+			mainGroup.use = subNames;
+		push(groups, mainGroup);
+
+		if (multi) {
+			const autoGroup = {
+				name: 'auto',
+				type: 'url-test',
+				url: DEFAULT_HEALTH_URL,
+				interval: 300,
+				tolerance: 50,
+				lazy: true
+			};
+			if (length(nodeNames))
+				autoGroup.proxies = nodeNames;
+			if (length(subNames))
+				autoGroup.use = subNames;
+			push(groups, autoGroup);
+		}
+		push(out, 'proxy-groups:');
+		for (let g in groups)
+			push(out, '  - ' + sprintf('%J', g));
 	}
 
 	if (wantRules && !rulesInjected) {
@@ -827,6 +1301,10 @@ function cmdFirewall(src, dst) {
 		'\t\tct direction reply return',
 		'\t\tct mark & ' + ctDirectMark + ' != 0 return'
 	);
+	if (ipv6Reject)
+		push(lines, '\t\tct mark & ' + ctProxyMark + ' != 0 ' + ipv6Reject);
+	if (quicReject)
+		push(lines, '\t\tct mark & ' + ctProxyMark + ' != 0 udp dport { 80, 443 } reject');
 	if (info.proxyMode == 'tproxy')
 		push(lines, '\t\tct mark & ' + ctProxyMark + ' != 0 goto tproxy_do');
 	else
@@ -914,7 +1392,13 @@ function cmdFirewall(src, dst) {
 		'\t\tmeta mark & ' + coreMark + ' != 0 return',
 		'\t\tmeta l4proto != { tcp, udp } return',
 		'\t\tct direction reply return',
-		'\t\tct mark & ' + ctDirectMark + ' != 0 return',
+		'\t\tct mark & ' + ctDirectMark + ' != 0 return'
+	);
+	if (ipv6Reject)
+		push(lines, '\t\tct mark & ' + ctProxyMark + ' != 0 ' + ipv6Reject);
+	if (quicReject)
+		push(lines, '\t\tct mark & ' + ctProxyMark + ' != 0 udp dport { 80, 443 } reject');
+	push(lines,
 		'\t\tct mark & ' + ctProxyMark + ' != 0 meta mark set meta mark | ' + tunMark + ' return'
 	);
 	if (info.fakeIp4 || info.fakeIp6) {
@@ -990,11 +1474,23 @@ function cmdBuildCnNft(src, dst) {
 }
 
 const cmd = ARGV[0];
-if (cmd == 'prepare' && length(ARGV) == 3)
-	cmdPrepare(ARGV[1], ARGV[2]);
-else if (cmd == 'firewall' && length(ARGV) == 3)
+if (cmd == 'prepare') {
+	const opts = { skeleton: false, override: null };
+	const pos = [];
+	for (let i = 1; i < length(ARGV); i++) {
+		if (ARGV[i] == '--skeleton')
+			opts.skeleton = true;
+		else if (ARGV[i] == '--override' && i + 1 < length(ARGV))
+			opts.override = ARGV[++i];
+		else
+			push(pos, ARGV[i]);
+	}
+	if (length(pos) != 2)
+		fail('Usage: config-helper.uc prepare [--skeleton] [--override file] <src> <dst>');
+	cmdPrepare(pos[0], pos[1], opts);
+} else if (cmd == 'firewall' && length(ARGV) == 3)
 	cmdFirewall(ARGV[1], ARGV[2]);
 else if (cmd == 'build-cn-nft' && length(ARGV) == 3)
 	cmdBuildCnNft(ARGV[1], ARGV[2]);
 else
-	fail('Usage: config-helper.uc <prepare src dst | firewall src dst | build-cn-nft src dst>');
+	fail('Usage: config-helper.uc <prepare [--skeleton] [--override file] src dst | firewall src dst | build-cn-nft src dst>');

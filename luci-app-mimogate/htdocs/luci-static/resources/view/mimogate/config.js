@@ -22,37 +22,6 @@ const getStatus = rpc.declare({
 	object: 'mimogate', method: 'status', reject: true
 });
 
-const SUBSCRIPTION_BLOCK = [
-	'proxy-providers:',
-	'  airport:',
-	'    type: http',
-	'    url: "https://example.com/subscription"',
-	'    path: ./providers/airport.yaml',
-	'    interval: 86400',
-	'    proxy: DIRECT',
-	'    exclude-filter: "(?i)剩余|到期|官网|流量|重置|过期"',
-	'    health-check:',
-	'      enable: true',
-	'      url: https://www.gstatic.com/generate_204',
-	'      interval: 300',
-	'',
-	'proxy-groups:',
-	'  - name: main-out',
-	'    type: select',
-	'    proxies:',
-	'      - auto',
-	'    use:',
-	'      - airport',
-	'  - name: auto',
-	'    type: url-test',
-	'    use:',
-	'      - airport',
-	'    url: https://www.gstatic.com/generate_204',
-	'    interval: 300',
-	'    tolerance: 50',
-	''
-].join('\n');
-
 function editorText(value) {
 	const text = value.replace(/\r\n/g, '\n');
 	const normalized = text.endsWith('\n') ? text : text + '\n';
@@ -129,22 +98,14 @@ return view.extend({
 			}
 		};
 
-		const loadTemplate = (subscription) => guarded(async () => {
+		const loadDefaults = guarded(async () => {
 			const defaults = await readConfig(true);
 
 			if (!defaults?.ok)
 				throw new Error(errorText(defaults));
 
-			let content = defaults.content;
-			if (subscription) {
-				const pattern = /^proxies:\r?\n(?:[ \t]+.*\r?\n)*/m;
-				if (!pattern.test(content))
-					throw new Error(_('Could not build the subscription template.'));
-				content = content.replace(pattern, SUBSCRIPTION_BLOCK);
-			}
-
-			editor.value = content;
-			showResult(true, subscription ? _('Subscription template loaded.') : _('Default configuration loaded.'));
+			editor.value = defaults.content;
+			showResult(true, _('Default configuration loaded.'));
 		});
 
 		const check = guarded(async () => {
@@ -177,7 +138,7 @@ return view.extend({
 				if (!st?.ok)
 					throw new Error(errorText(st));
 				const action = (st.running || st.pid) ? 'restart'
-					: st.enabled ? 'start' : null;
+					: (st.enabled && st.configured) ? 'start' : null;
 				if (action) {
 					const actionRes = await serviceAction(action);
 					if (!actionRes?.ok)
@@ -206,12 +167,11 @@ return view.extend({
 			E('div', { 'class': 'cbi-section' }, [
 				E('h3', _('Configuration editor')),
 				E('div', { 'class': 'cbi-section-descr' },
-					_('Edit the Mihomo YAML configuration directly. Inbound mode and dashboard are configured on the Proxy settings page, and log level on the Status & logs page. Validated with "mihomo -t" before saving.')),
+					_('Edit the Mihomo DNS, routing, rule-providers, and optional proxy-groups YAML configuration directly. Proxy nodes and subscriptions are managed on the Node management page, inbound mode and dashboard on Proxy settings, and log level on Status & logs.')),
 				E('div', { 'class': 'cbi-section-node', 'style': 'padding: 1em' }, [
 					editor,
 					E('div', { 'style': 'display:flex; gap:.5em; flex-wrap:wrap; margin-top:.75em' }, [
-						E('button', { 'type': 'button', 'class': 'btn cbi-button', 'click': ui.createHandlerFn(this, loadTemplate(false)) }, _('Load default config')),
-						E('button', { 'type': 'button', 'class': 'btn cbi-button', 'click': ui.createHandlerFn(this, loadTemplate(true)) }, _('Load subscription template')),
+						E('button', { 'type': 'button', 'class': 'btn cbi-button', 'click': ui.createHandlerFn(this, loadDefaults) }, _('Load default config')),
 						E('button', { 'type': 'button', 'class': 'btn cbi-button cbi-button-action', 'click': ui.createHandlerFn(this, check) }, _('Check'))
 					])
 				])

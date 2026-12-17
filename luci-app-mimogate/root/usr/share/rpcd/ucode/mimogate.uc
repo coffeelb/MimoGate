@@ -36,6 +36,20 @@ function readBundledCnDate() {
 	return null;
 }
 
+function countEnabledSources(uci) {
+	let nodes = 0;
+	let subs = 0;
+	uci.foreach('mimogate', 'node', sec => {
+		if (sec?.enabled != '0')
+			nodes++;
+	});
+	uci.foreach('mimogate', 'subscription', sec => {
+		if (sec?.enabled != '0')
+			subs++;
+	});
+	return { nodes, subs };
+}
+
 function formatValidationError(result) {
 	const log = substr((result.stderr ?? '') + (result.stdout ?? ''), 0, 4096);
 	const error = failure('Mihomo configuration validation failed.', replace(log, /\x1b\[[0-9;]*m/g, ''));
@@ -43,8 +57,17 @@ function formatValidationError(result) {
 	return error;
 }
 
-function validateConfig(source, runtime, done) {
-	return exec('/usr/bin/ucode', [ helper, 'prepare', source, runtime ], prep => {
+function validateConfig(source, runtime, opts, done) {
+	const params = [ helper, 'prepare' ];
+	if (opts?.skeleton)
+		push(params, '--skeleton');
+	if (opts?.override) {
+		push(params, '--override');
+		push(params, opts.override);
+	}
+	push(params, source, runtime);
+
+	return exec('/usr/bin/ucode', params, prep => {
 		if (!prep)
 			return done(failure('Could not run Mihomo validation, or validation timed out.'));
 		if (prep.code != 0)
@@ -71,6 +94,7 @@ function status(request) {
 		const cnStat = fs.stat(cnCache);
 		const uci = cursor();
 		const logLevel = uci.get('mimogate', 'config', 'log_level');
+		const counts = countEnabledSources(uci);
 		request.reply({
 			ok: true,
 			running: !!instance?.running,
@@ -79,7 +103,9 @@ function status(request) {
 			log_level: index([ 'error', 'warning', 'info', 'debug' ], logLevel) >= 0 ? logLevel : 'warning',
 			panel_enabled: uci.get('mimogate', 'config', 'panel_enabled') == '1',
 			installed: fs.access(core, 'x'),
-			configured: !!fs.stat(config)?.size,
+			configured: (counts.nodes + counts.subs) > 0,
+			enabled_nodes: counts.nodes,
+			enabled_subscriptions: counts.subs,
 			cn_cached: !!cnStat?.size,
 			cn_mtime: cnStat?.size ? cnStat.mtime : null,
 			cn_bundled_date: readBundledCnDate()
@@ -150,7 +176,7 @@ function validateInput(request, save) {
 		return st.cleanup(failure('Could not write the temporary configuration file.'));
 
 	saving = true;
-	const deferred = validateConfig(candidate, runtime, error => {
+	const deferred = validateConfig(candidate, runtime, { skeleton: true }, error => {
 		if (error)
 			return request.reply(st.cleanup(error));
 
@@ -158,6 +184,48 @@ function validateInput(request, save) {
 			return request.reply(st.cleanup(failure('Could not save the configuration file.')));
 
 		request.reply(st.cleanup(save ? { ok: true, content } : { ok: true }));
+	});
+	return deferred ?? st.cleanup(failure('Could not run Mihomo validation, or validation timed out.'));
+}
+
+function checkNodes(request) {
+	const payload = request.args.payload;
+	if (saving)
+		return failure('Another configuration check is already in progress. Please try again shortly.');
+	if (type(payload) != 'string' || !length(trim(payload)) || index(payload, chr(0)) >= 0)
+		return failure('Invalid validation payload.');
+	if (length(payload) > maxSize * 4)
+		return failure('Validation payload exceeds size limit.');
+	if (!fs.access(core, 'x'))
+		return failure('Mihomo core was not found.');
+
+	let parsed;
+	try {
+		parsed = json(payload);
+	} catch (e) {
+		return failure('Invalid validation payload.');
+	}
+	if (type(parsed) != 'object')
+		return failure('Invalid validation payload.');
+
+	const source = fs.stat(config)?.size ? config : template;
+	if (!fs.stat(source)?.size)
+		return failure('Could not read the configuration file.');
+
+	const st = mkStaging('/tmp/.mimogate-check.XXXXXX', [ 'runtime.yaml', 'override.json' ], true);
+	if (!st)
+		return failure('Could not create a temporary directory.');
+
+	const overridePath = st.dir + '/override.json';
+	const runtime = st.dir + '/runtime.yaml';
+	if (fs.writefile(overridePath, payload) != length(payload) || !fs.chmod(overridePath, 0o600))
+		return st.cleanup(failure('Could not write the temporary configuration file.'));
+
+	saving = true;
+	const deferred = validateConfig(source, runtime, { override: overridePath, skeleton: !!parsed.skeleton }, error => {
+		if (error)
+			return request.reply(st.cleanup(error));
+		request.reply(st.cleanup({ ok: true }));
 	});
 	return deferred ?? st.cleanup(failure('Could not run Mihomo validation, or validation timed out.'));
 }
@@ -222,8 +290,9 @@ function serviceAction(request) {
 	if (action == 'start' || action == 'restart') {
 		if (!fs.access(core, 'x'))
 			return failure('Mihomo core was not found.');
-		if (!fs.stat(config)?.size)
-			return failure('Save a YAML configuration on the Configuration editor page first.');
+		const counts = countEnabledSources(cursor());
+		if ((counts.nodes + counts.subs) == 0)
+			return failure('Enable at least one proxy node or subscription on the Node management page first.');
 	}
 
 	return exec(init, [ action ], result => {
@@ -241,6 +310,7 @@ return {
 		read_config: { args: { defaults: false }, call: readConfig },
 		check_config: { args: { content: '' }, call: request => validateInput(request, false) },
 		save_config: { args: { content: '' }, call: request => validateInput(request, true) },
+		check_nodes: { args: { payload: '' }, call: checkNodes },
 		set_log_level: { args: { level: '' }, call: setLogLevel },
 		service_action: { args: { action: '' }, call: serviceAction }
 	}

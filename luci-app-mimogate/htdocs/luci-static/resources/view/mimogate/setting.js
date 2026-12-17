@@ -19,6 +19,7 @@ const getHostHints = rpc.declare({ object: 'luci-rpc', method: 'getHostHints', e
 const getNetworkDevices = rpc.declare({ object: 'luci-rpc', method: 'getNetworkDevices', expect: { '': {} } });
 const dumpInterfaces = rpc.declare({ object: 'network.interface', method: 'dump', expect: { interface: [] } });
 const updateCn = rpc.declare({ object: 'mimogate', method: 'update_cn', reject: true });
+const checkNodes = rpc.declare({ object: 'mimogate', method: 'check_nodes', params: [ 'payload' ], reject: true });
 
 const STATUS_CSS = `
 .mimogate-status-bar { display: flex; flex-wrap: wrap; gap: 8px 40px; padding: 10px 0; }
@@ -357,7 +358,27 @@ return view.extend({
 				if (conflict)
 					return Promise.reject(new Error(_('Conflicts with bypass list: %s').format(conflict)));
 			}
-			return m.save();
+			return m.save(async () => {
+				if (uci.get('mimogate', 'config', 'enabled') !== '1')
+					return;
+				const nodes = uci.sections('mimogate', 'node');
+				const subs = uci.sections('mimogate', 'subscription');
+				const hasEnabled = nodes.some(n => n.enabled !== '0') || subs.some(sb => sb.enabled !== '0');
+				if (!hasEnabled)
+					throw new Error(_('Enable at least one proxy node or subscription on the Node management page first.'));
+				const payload = JSON.stringify({
+					inbound_mode: uci.get('mimogate', 'config', 'inbound_mode') || 'tproxy',
+					panel_enabled: uci.get('mimogate', 'config', 'panel_enabled') || '0',
+					panel_port: uci.get('mimogate', 'config', 'panel_port') || '9090',
+					panel_secret: uci.get('mimogate', 'config', 'panel_secret') || '',
+					log_level: uci.get('mimogate', 'config', 'log_level') || 'warning',
+					nodes,
+					subscriptions: subs
+				});
+				const chk = await checkNodes(payload);
+				if (!chk?.ok)
+					throw new Error(rpcError(chk, _('Configuration validation failed.')));
+			});
 		};
 
 		poll.add(() => document.hidden ? Promise.resolve() : syncStatus(), POLL_INTERVAL);

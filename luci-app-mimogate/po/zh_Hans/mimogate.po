@@ -13,8 +13,8 @@ msgstr "清空日志"
 msgid "Configuration is valid."
 msgstr "配置有效。"
 
-msgid "Edit the Mihomo YAML configuration directly. Inbound mode and dashboard are configured on the Proxy settings page, and log level on the Status & logs page. Validated with \"mihomo -t\" before saving."
-msgstr "直接编辑 Mihomo 的 YAML 配置。入站模式和控制面板请在「代理设置」页配置，日志级别请在「状态日志」页配置。保存前会通过“mihomo -t”校验。"
+msgid "Edit the Mihomo DNS, routing, rule-providers, and optional proxy-groups YAML configuration directly. Proxy nodes and subscriptions are managed on the Node management page, inbound mode and dashboard on Proxy settings, and log level on Status & logs."
+msgstr "直接编辑 Mihomo 的 DNS、分流规则、规则集及可选的 proxy-groups YAML 配置。代理节点与订阅请在「节点管理」页管理，入站模式与控制面板请在「代理设置」页配置，日志级别请在「状态日志」页配置。"
 
 msgid "No log entries yet."
 msgstr "暂无日志。"
@@ -48,15 +48,6 @@ msgstr "加载默认配置"
 
 msgid "Default configuration loaded."
 msgstr "已加载默认配置。"
-
-msgid "Load subscription template"
-msgstr "加载订阅模板"
-
-msgid "Subscription template loaded."
-msgstr "已加载订阅模板。"
-
-msgid "Could not build the subscription template."
-msgstr "无法生成订阅模板。"
 
 msgid "Service action failed."
 msgstr "服务操作失败。"
@@ -99,9 +90,6 @@ msgstr "中国大陆 IP 列表已是最新。"
 
 msgid "Mainland China IP list updated. Restart MimoGate to apply."
 msgstr "中国大陆 IP 列表已更新，重启 MimoGate 后生效。"
-
-msgid "This operation requires an OpenWrt root administrator session."
-msgstr "此操作需要 OpenWrt root 管理员会话。"
 
 msgid "Could not run Mihomo validation, or validation timed out."
 msgstr "无法执行 Mihomo 校验，或校验超时。"
@@ -148,9 +136,6 @@ msgstr "无法更新中国大陆 IP 列表。"
 msgid "Invalid service action."
 msgstr "无效的服务操作。"
 
-msgid "Save a YAML configuration on the Configuration editor page first."
-msgstr "请先在配置编辑页保存 YAML。"
-
 msgid "Access control"
 msgstr "访问控制"
 
@@ -171,6 +156,9 @@ msgstr "代理设置"
 
 msgid "Basic settings"
 msgstr "基础设置"
+
+msgid "Node management"
+msgstr "节点管理"
 
 msgid "Configuration editor"
 msgstr "配置编辑"
@@ -220,9 +208,6 @@ msgstr "通过"
 
 msgid "failed"
 msgstr "失败"
-
-msgid "Runtime logs"
-msgstr "运行日志"
 
 msgid "MimoGate log"
 msgstr "MimoGate 日志"
@@ -297,9 +282,6 @@ msgstr "无法执行连通性检测。"
 msgid "Use a single YAML document."
 msgstr "请使用单个 YAML 文档。"
 
-msgid "No valid proxy nodes or providers configured. Replace the template placeholder with a real server or subscription URL."
-msgstr "未配置有效的代理节点或订阅，请将模板中的占位服务器或订阅地址替换为真实配置。"
-
 msgid "Could not write runtime configuration."
 msgstr "无法写入运行期配置。"
 
@@ -348,6 +330,12 @@ msgstr "日志级别已保存，但服务重启失败。"
 msgid "Inbound mode must be \"tproxy\" or \"tun\"."
 msgstr "入站模式必须是 \"tproxy\" 或 \"tun\"。"
 
+msgid "Proxy nodes are managed on the Node management page. Remove proxies from the YAML configuration."
+msgstr "代理节点由「节点管理」页面统一管理，请从 YAML 配置中移除 proxies。"
+
+msgid "Subscriptions are managed on the Node management page. Remove proxy-providers from the YAML configuration."
+msgstr "订阅由「节点管理」页面统一管理，请从 YAML 配置中移除 proxy-providers。"
+
 msgid "TProxy and TUN settings are managed on the Proxy settings page. Remove tproxy-port and tun from the YAML configuration."
 msgstr "TProxy 和 TUN 入站由「代理设置」页面统一管理，请从 YAML 配置中移除 tproxy-port 和 tun。"
 
@@ -359,3 +347,354 @@ msgstr "控制面板由「代理设置」页面统一管理，请从 YAML 配置
 
 msgid "routing-mark is managed automatically by MimoGate. Remove it from the YAML configuration."
 msgstr "routing-mark 由 MimoGate 自动管理，请从 YAML 配置中移除。"
+
+msgid "Configuration changes applied."
+msgstr "配置更改已应用。"
+
+msgid "Contents have been saved."
+msgstr "内容已保存。"
+
+msgid "Configuration validation failed."
+msgstr "配置校验失败。"
+
+msgid "Enable at least one proxy node or subscription on the Node management page first."
+msgstr "请先在「节点管理」页面启用至少一个代理节点或订阅。"
+
+msgid "No enabled proxy nodes or subscriptions. Enable at least one on the Node management page."
+msgstr "未启用任何代理节点或订阅，请在「节点管理」页面至少启用一个。"
+
+msgid "Validation payload exceeds size limit."
+msgstr "校验数据超出大小限制。"
+
+msgid "Invalid validation payload."
+msgstr "无效的校验请求数据。"
+
+msgid "Could not read override file."
+msgstr "无法读取校验覆盖文件。"
+
+msgid "Invalid proxy node definition."
+msgstr "无效的代理节点配置。"
+
+msgid "Invalid subscription definition."
+msgstr "无效的订阅配置。"
+
+msgid "No valid proxy ports configured."
+msgstr "未配置有效的代理端口。"
+
+msgid "No valid LAN listen interface found."
+msgstr "未找到有效的 LAN 监听接口。"
+
+msgid "Could not write nftables rules."
+msgstr "无法写入 nftables 规则。"
+
+msgid "Could not read mainland China address list."
+msgstr "无法读取中国大陆 IP 列表。"
+
+msgid "Invalid CIDR entry in mainland China address list."
+msgstr "中国大陆 IP 列表中包含无效的 CIDR 条目。"
+
+msgid "Mainland China address list is missing IPv4 or IPv6 ranges."
+msgstr "中国大陆 IP 列表缺少 IPv4 或 IPv6 网段。"
+
+msgid "Could not write cn.nft."
+msgstr "无法写入 cn.nft。"
+
+msgid "Proxy nodes"
+msgstr "代理节点"
+
+msgid "Subscriptions"
+msgstr "订阅管理"
+
+msgid "Enabled: %d node(s), %d subscription(s)"
+msgstr "已启用：%d 个节点、%d 个订阅"
+
+msgid "Total %d node(s) · %d subscription(s)"
+msgstr "共 %d 个节点 · %d 个订阅"
+
+msgid "No enabled sources"
+msgstr "无已启用来源"
+
+msgid "Enable at least one proxy node or subscription. Total %d node(s) · %d subscription(s)"
+msgstr "请至少启用一个代理节点或订阅。共 %d 个节点 · %d 个订阅"
+
+msgid "Import share links"
+msgstr "导入分享链接"
+
+msgid "Paste one or more share links (one per line). Local parsing only; click Save & Apply after importing."
+msgstr "粘贴一条或多条分享链接（每行一条）。仅在本地解析，导入后请点击「保存并应用」。"
+
+msgid "Cancel"
+msgstr "取消"
+
+msgid "Import"
+msgstr "导入"
+
+msgid "Paste at least one share link."
+msgstr "请至少粘贴一条分享链接。"
+
+msgid "Line %d: %s"
+msgstr "第 %d 行：%s"
+
+msgid "Imported %d node(s). Click Save & Apply to save permanently."
+msgstr "已导入 %d 个节点，请点击「保存并应用」保存。"
+
+msgid "Edit node: %s"
+msgstr "编辑节点：%s"
+
+msgid "Node configuration"
+msgstr "节点配置"
+
+msgid "Name"
+msgstr "名称"
+
+msgid "My Node"
+msgstr "我的节点"
+
+msgid "Node name is required."
+msgstr "节点名称不能为空。"
+
+msgid "Reserved name cannot be used: %s"
+msgstr "不能使用保留名称：%s"
+
+msgid "Duplicate proxy node name: %s"
+msgstr "代理节点名称重复：%s"
+
+msgid "Protocol"
+msgstr "协议"
+
+msgid "Server & port"
+msgstr "服务器与端口"
+
+msgid "Transport / Security"
+msgstr "传输 / 安全"
+
+msgid "Server address"
+msgstr "服务器地址"
+
+msgid "Server port"
+msgstr "服务器端口"
+
+msgid "UUID"
+msgstr "UUID"
+
+msgid "Encryption method"
+msgstr "加密方式"
+
+msgid "Username"
+msgstr "用户名"
+
+msgid "Password"
+msgstr "密码"
+
+msgid "Flow"
+msgstr "Flow 流控"
+
+msgid "None"
+msgstr "无"
+
+msgid "Packet encoding"
+msgstr "UDP 包编码"
+
+msgid "Default"
+msgstr "默认"
+
+msgid "Upload bandwidth (Mbps)"
+msgstr "上行带宽 (Mbps)"
+
+msgid "Download bandwidth (Mbps)"
+msgstr "下行带宽 (Mbps)"
+
+msgid "Port hopping"
+msgstr "端口跳跃"
+
+msgid "Optional UDP port range(s) for port hopping, e.g. 20000-50000 (comma-separated)."
+msgstr "可选的端口跳跃 UDP 端口范围，例如 20000-50000（多个范围用英文逗号隔开）。"
+
+msgid "Hop interval (seconds)"
+msgstr "跳跃间隔（秒）"
+
+msgid "Minimum 5 seconds."
+msgstr "最小为 5 秒。"
+
+msgid "Enter a duration of at least 5 seconds."
+msgstr "请输入不小于 5 秒的时长。"
+
+msgid "Obfuscation"
+msgstr "混淆"
+
+msgid "Obfuscation password"
+msgstr "混淆密码"
+
+msgid "Congestion control"
+msgstr "拥塞控制"
+
+msgid "UDP relay mode"
+msgstr "UDP 转发模式"
+
+msgid "Reduce RTT (0-RTT)"
+msgstr "启用 0-RTT (reduce-rtt)"
+
+msgid "Enter a positive number of seconds."
+msgstr "请输入大于 0 的秒数。"
+
+msgid "Idle check interval (seconds)"
+msgstr "空闲检查间隔（秒）"
+
+msgid "Idle session timeout (seconds)"
+msgstr "空闲会话超时（秒）"
+
+msgid "Min idle sessions"
+msgstr "最小空闲会话数"
+
+msgid "Transport"
+msgstr "传输协议"
+
+msgid "WebSocket path"
+msgstr "WebSocket 路径"
+
+msgid "WebSocket Host header"
+msgstr "WebSocket Host"
+
+msgid "gRPC service name"
+msgstr "gRPC 服务名"
+
+msgid "HTTPUpgrade path"
+msgstr "HTTPUpgrade 路径"
+
+msgid "HTTPUpgrade Host"
+msgstr "HTTPUpgrade Host"
+
+msgid "Transport security"
+msgstr "传输安全"
+
+msgid "Enable TLS"
+msgstr "启用 TLS"
+
+msgid "TLS SNI (servername)"
+msgstr "TLS SNI (servername)"
+
+msgid "Allow insecure TLS"
+msgstr "跳过证书校验 (insecure)"
+
+msgid "ALPN"
+msgstr "ALPN"
+
+msgid "Comma-separated ALPN list, e.g. h3 or h2,http/1.1."
+msgstr "多个 ALPN 用英文逗号分隔，例如 h3 或 h2,http/1.1。"
+
+msgid "Enable uTLS"
+msgstr "启用 uTLS"
+
+msgid "uTLS fingerprint"
+msgstr "uTLS 指纹"
+
+msgid "Reality Public Key"
+msgstr "Reality 公钥 (Public Key)"
+
+msgid "Reality Short ID"
+msgstr "Reality Short ID"
+
+msgid "TCP Fast Open"
+msgstr "TCP Fast Open"
+
+msgid "Raw Proxy YAML / JSON"
+msgstr "自定义代理 YAML / JSON"
+
+msgid "Paste a single Mihomo proxy mapping (e.g. WireGuard or dialer-proxy node). \"name\" is overridden by the node Name above."
+msgstr "粘贴单个 Mihomo 代理节点对象（如 WireGuard 或 dialer-proxy 链式代理节点）。\"name\" 字段会被上方节点名称自动覆盖。"
+
+msgid "JSON must be an object with a valid \"type\" field."
+msgstr "JSON 必须是包含有效 \"type\" 字段的对象。"
+
+msgid "Invalid JSON: %s"
+msgstr "JSON 格式无效：%s"
+
+msgid "Raw proxy YAML must be a single mapping object."
+msgstr "自定义代理 YAML 必须是单个键值对象。"
+
+msgid "Raw proxy YAML must include a valid \"type\" field."
+msgstr "自定义代理 YAML 必须包含有效的 \"type\" 字段。"
+
+msgid "Edit subscription: %s"
+msgstr "编辑订阅：%s"
+
+msgid "Subscription configuration"
+msgstr "订阅配置"
+
+msgid "Provider identifier used in proxy-providers (letters, digits, \"_\" and \"-\")."
+msgstr "在 proxy-providers 中使用的订阅标识（仅限字母、数字、下划线和连字符）。"
+
+msgid "Name must start with a letter/digit and contain only letters, digits, \"_\" or \"-\"."
+msgstr "名称须以字母或数字开头，仅允许包含字母、数字、下划线（_）或连字符（-）。"
+
+msgid "Duplicate subscription name: %s"
+msgstr "订阅名称重复：%s"
+
+msgid "Subscription URL"
+msgstr "订阅链接"
+
+msgid "Enter a valid HTTP(S) subscription URL."
+msgstr "请输入有效的 HTTP(S) 订阅链接。"
+
+msgid "Update interval (seconds)"
+msgstr "更新间隔（秒）"
+
+msgid "Update interval must be at least 60 seconds."
+msgstr "更新间隔不能小于 60 秒。"
+
+msgid "Pull via"
+msgstr "拉取代理"
+
+msgid "Direct connection or an enabled manual node used to download this subscription."
+msgstr "用于下载该订阅的连接方式，可选直连（DIRECT）或已启用的手动节点。"
+
+msgid "Exclude filter"
+msgstr "排除过滤"
+
+msgid "Optional regular expression to exclude matching nodes (e.g. info/status entries)."
+msgstr "可选的正则表达式，用于排除匹配的节点（如流量、到期提醒等说明项）。"
+
+msgid "Include filter"
+msgstr "包含过滤"
+
+msgid "Optional regular expression to keep only matching nodes."
+msgstr "可选的正则表达式，仅保留名称匹配的节点。"
+
+msgid "Node validation failed."
+msgstr "节点校验失败。"
+
+msgid "Invalid share link format."
+msgstr "无效的分享链接格式。"
+
+msgid "Missing server credentials in link."
+msgstr "链接中缺少认证信息。"
+
+msgid "Invalid server address or port."
+msgstr "无效的服务器地址或端口。"
+
+msgid "Missing VLESS UUID."
+msgstr "缺少 VLESS UUID。"
+
+msgid "Missing Hysteria2 password."
+msgstr "缺少 Hysteria2 密码。"
+
+msgid "Missing Trojan password."
+msgstr "缺少 Trojan 密码。"
+
+msgid "Invalid Shadowsocks link."
+msgstr "无效的 Shadowsocks 链接。"
+
+msgid "Invalid Shadowsocks server address."
+msgstr "无效的 Shadowsocks 服务器地址。"
+
+msgid "Invalid Shadowsocks credentials."
+msgstr "无效的 Shadowsocks 凭据。"
+
+msgid "Missing TUIC UUID."
+msgstr "缺少 TUIC UUID。"
+
+msgid "Missing AnyTLS password."
+msgstr "缺少 AnyTLS 密码。"
+
+msgid "Unsupported link scheme: %s"
+msgstr "不支持的链接协议：%s"
