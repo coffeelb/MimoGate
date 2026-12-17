@@ -1,0 +1,133 @@
+name: Release LuCI APK
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (defaults to v<PKG_VERSION>-r<PKG_RELEASE> from Makefile)'
+        required: false
+        type: string
+      notes:
+        description: 'Optional release notes (auto-generated when empty)'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+env:
+  OPENWRT_VERSION: '25.12.6'
+  OPENWRT_TARGET: 'mediatek/filogic'
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve package version and tag
+        id: meta
+        run: |
+          pkg_ver=$(sed -n 's/^PKG_VERSION:=//p' luci-app-mimogate/Makefile)
+          pkg_rel=$(sed -n 's/^PKG_RELEASE:=//p' luci-app-mimogate/Makefile)
+          version="${pkg_ver}-r${pkg_rel}"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            tag="${{ inputs.tag }}"
+            [ -n "$tag" ] || tag="v${version}"
+          else
+            tag="${GITHUB_REF_NAME}"
+          fi
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+
+      - name: Install host prerequisites
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends zstd gawk gettext file python3-yaml
+
+      - name: Validate package files
+        run: |
+          sh -n luci-app-mimogate/root/etc/init.d/mimogate
+          sh -n luci-app-mimogate/root/etc/uci-defaults/99-mimogate-uci
+          python3 -c 'import yaml; yaml.safe_load(open("luci-app-mimogate/root/usr/share/mimogate/config.default.yaml", encoding="utf-8"))'
+          jq empty luci-app-mimogate/root/usr/share/luci/menu.d/luci-app-mimogate.json
+          jq empty luci-app-mimogate/root/usr/share/rpcd/acl.d/luci-app-mimogate.json
+          msgfmt -c -o /dev/null luci-app-mimogate/po/zh_Hans/mimogate.po
+          for f in luci-app-mimogate/htdocs/luci-static/resources/view/mimogate/*.js; do
+            node --check "$f"
+          done
+
+      - name: Download and verify OpenWrt SDK
+        id: sdk
+        run: |
+          base_url="https://downloads.openwrt.org/releases/${OPENWRT_VERSION}/targets/${OPENWRT_TARGET}"
+          mkdir -p /tmp/openwrt-sdk
+          cd /tmp/openwrt-sdk
+          curl -fsSLO "${base_url}/sha256sums"
+          sdk_tar=$(awk '/openwrt-sdk-.*\.tar\.zst$/ { sub(/^\*/, "", $2); print $2; exit }' sha256sums)
+          [ -n "$sdk_tar" ] || { echo "SDK tarball not found in sha256sums" >&2; exit 1; }
+          curl -fsSLO "${base_url}/${sdk_tar}"
+          grep -F "${sdk_tar}" sha256sums | sha256sum -c -
+          tar --zstd -xf "$sdk_tar"
+          sdk_dir="/tmp/openwrt-sdk/${sdk_tar%.tar.zst}"
+          echo "dir=${sdk_dir}" >> "$GITHUB_OUTPUT"
+
+      - name: Build LuCI APK packages
+        run: |
+          cd "${{ steps.sdk.outputs.dir }}"
+          ./scripts/feeds update luci
+          ./scripts/feeds install luci-base
+          ln -s "${GITHUB_WORKSPACE}/luci-app-mimogate" package/luci-app-mimogate
+          make defconfig
+          make package/feeds/luci/luci-base/host/compile -j"$(nproc)" V=s
+          make -C package/luci-app-mimogate TOPDIR="$PWD" \
+            CONFIG_PACKAGE_luci-app-mimogate=m \
+            CONFIG_PACKAGE_luci-i18n-mimogate-zh-cn=m \
+            compile V=s
+
+          mkdir -p "${GITHUB_WORKSPACE}/dist"
+          find bin/packages -type f \( \
+            -name "luci-app-mimogate-${{ steps.meta.outputs.version }}.apk" -o \
+            -name "luci-i18n-mimogate-zh-cn-${{ steps.meta.outputs.version }}.apk" \
+          \) -exec cp -v {} "${GITHUB_WORKSPACE}/dist/" \;
+
+          cd "${GITHUB_WORKSPACE}/dist"
+          sha256sum "luci-app-mimogate-${{ steps.meta.outputs.version }}.apk" \
+            "luci-i18n-mimogate-zh-cn-${{ steps.meta.outputs.version }}.apk" > SHA256SUMS
+          ls -lh
+          cat SHA256SUMS
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: mimogate-${{ steps.meta.outputs.version }}
+          path: dist/*
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+          RELEASE_NOTES: ${{ inputs.notes }}
+        run: |
+          apk_main="dist/luci-app-mimogate-${{ steps.meta.outputs.version }}.apk"
+          apk_zh="dist/luci-i18n-mimogate-zh-cn-${{ steps.meta.outputs.version }}.apk"
+          sums="dist/SHA256SUMS"
+
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" "$apk_main" "$apk_zh" "$sums" --clobber
+          elif [ -n "$RELEASE_NOTES" ]; then
+            gh release create "$RELEASE_TAG" "$apk_main" "$apk_zh" "$sums" \
+              --target "$GITHUB_SHA" \
+              --title "$RELEASE_TAG" \
+              --notes "$RELEASE_NOTES"
+          else
+            gh release create "$RELEASE_TAG" "$apk_main" "$apk_zh" "$sums" \
+              --target "$GITHUB_SHA" \
+              --title "$RELEASE_TAG" \
+              --generate-notes \
+              --notes "Includes the noarch LuCI app and Simplified Chinese translation packaged with OpenWrt ${OPENWRT_VERSION} SDK tools. Install \`mihomo\` separately."
+          fi
