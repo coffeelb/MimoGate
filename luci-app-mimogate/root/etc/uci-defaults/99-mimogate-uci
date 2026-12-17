@@ -42,6 +42,8 @@ if [ -s "$WORKDIR/access-control" ]; then
 	done
 fi
 
+uci -q get mimogate.config.inbound_mode >/dev/null || uci -q set mimogate.config.inbound_mode='tproxy'
+uci -q get mimogate.config.log_level >/dev/null || uci -q set mimogate.config.log_level='warning'
 uci -q commit mimogate
 /etc/init.d/mimogate enable 2>/dev/null
 rm -f "$WORKDIR/proxy-ports" "$WORKDIR/settings" "$WORKDIR/access-control"

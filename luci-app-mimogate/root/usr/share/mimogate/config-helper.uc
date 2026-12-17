@@ -191,7 +191,6 @@ function inspectFields(path) {
 	let firstGroupName = '';
 	let firstProxyName = '';
 
-	let seenWrap = false;
 	let wrapped = false;
 	let inTun = false;
 	let tunIndent = -1;
@@ -209,7 +208,6 @@ function inspectFields(path) {
 		line = replace(line, /\r$/, '');
 
 		if (match(line, /^x-mimogate-config:[ \t]*(&[^ \t#]+[ \t]*)?(#.*)?$/)) {
-			seenWrap = true;
 			wrapped = true;
 			continue;
 		}
@@ -220,10 +218,7 @@ function inspectFields(path) {
 			inRules = false;
 			inGroups = false;
 			inProxies = false;
-			continue;
 		}
-		if (seenWrap && !wrapped)
-			continue;
 		if (wrapped && substr(line, 0, 2) == '  ')
 			line = substr(line, 2);
 
@@ -240,21 +235,21 @@ function inspectFields(path) {
 
 		let m;
 		if ((m = match(line, /^ipv6:[ \t]*(.*)$/))) {
-			if (lc(unquoteYaml(m[1])) == 'true')
-				yamlIpv6 = 1;
+			yamlIpv6 = (lc(unquoteYaml(m[1])) == 'true') ? 1 : 0;
 			continue;
 		}
 		if ((m = match(line, /^tproxy-port:[ \t]*(.*)$/))) {
 			const v = unquoteYaml(m[1]);
 			if (match(v, /^[0-9]+$/)) {
 				const p = int(v);
-				if (p >= 1 && p <= 65535)
+				if (p == 0 || (p >= 1 && p <= 65535))
 					tproxyPort = p;
 			}
 			continue;
 		}
 		if (match(line, /^tun:[ \t]*(&[^ \t#]+[ \t]*)?(#.*)?$/)) {
 			hasTun = true;
+			tunOff = false;
 			inTun = true;
 			tunIndent = -1;
 			continue;
@@ -267,8 +262,11 @@ function inspectFields(path) {
 			if (ilen == tunIndent) {
 				const s = substr(line, tunIndent);
 				if ((m = match(s, /^enable:[ \t]*(.*)$/))) {
-					if (lc(unquoteYaml(m[1])) == 'false')
+					const ev = lc(unquoteYaml(m[1]));
+					if (ev == 'false')
 						tunOff = true;
+					else if (ev == 'true')
+						tunOff = false;
 				}
 			}
 			continue;
@@ -414,12 +412,20 @@ function cmdPrepare(src, dst) {
 	if (raw == null)
 		fail('Could not read configuration file: ' + src);
 
+	const info = inspectFields(src);
 	const uci = cursor();
+	const inboundMode = lc(trim('' + (getenv('INBOUND_MODE') ?? uci.get('mimogate', 'config', 'inbound_mode') ?? 'tproxy')));
+	if (inboundMode != 'tproxy' && inboundMode != 'tun')
+		fail('Inbound mode must be "tproxy" or "tun".');
+
+	const tproxyPort = 7893;
+	if (inboundMode == 'tproxy' && info.dnsPort == tproxyPort)
+		fail('TProxy listen port cannot conflict with DNS listen port (' + tproxyPort + ').');
+
 	const gcl = parseClientSets(uci, [ 'global_clients' ]);
 	const gCidrs = [ ...gcl.ip4s, ...gcl.ip6s ];
 	const injectedRules = [];
 	if (length(gCidrs) > 0) {
-		const info = inspectFields(src);
 		if (!length(info.proxyTarget))
 			fail('Global proxy clients require a proxy outbound in configuration.');
 		for (let c in gCidrs)
@@ -429,11 +435,6 @@ function cmdPrepare(src, dst) {
 
 	const out = [ 'x-mimogate-config: &mimogateConfig' ];
 	let invalid = false;
-	let tunCount = 0;
-	let inTun = false;
-	let tunIndent = -1;
-	let tunOff = false;
-	let tproxyPort = 0;
 	let outSec = '', itemIndent = -1, subIndent = -1, inItem = false, badItem = false, validOutbounds = 0;
 	let inRulesSec = false, rulesPending = false, rulesInjected = false;
 
@@ -472,32 +473,21 @@ function cmdPrepare(src, dst) {
 		const isTopLevel = match(line, /^[^ \t#]/) != null;
 		const isSeqStart = match(line, /^-([ \t]|$)/) != null;
 		if (isTopLevel) {
-			inTun = false;
 			if (!isSeqStart && inRulesSec) {
 				flushPendingRules('  ');
 				inRulesSec = false;
 			}
+			if (match(line, /^(tproxy-port|tun):([ \t]|$)/))
+				fail('TProxy and TUN settings are managed on the Proxy settings page. Remove tproxy-port and tun from the YAML configuration.');
+			if (match(line, /^log-level:([ \t]|$)/))
+				fail('Log settings are managed on the Status & logs page. Remove log-level from the YAML configuration.');
+			if (match(line, /^(external-controller(-tls)?|external-ui(-url)?|secret):([ \t]|$)/))
+				fail('Dashboard settings are managed on the Proxy settings page. Remove external-controller, external-ui, and secret from the YAML configuration.');
+			if (match(line, /^routing-mark:([ \t]|$)/))
+				fail('routing-mark is managed automatically by MimoGate. Remove it from the YAML configuration.');
 		}
 
 		let m;
-		if ((m = match(line, /^tproxy-port:[ \t]*(.*)$/))) {
-			const v = unquoteYaml(m[1]);
-			if (match(v, /^[0-9]+$/)) {
-				const p = int(v);
-				if (p >= 1 && p <= 65535)
-					tproxyPort = p;
-			}
-		}
-
-		if (match(line, /^tun:[ \t]*(#.*)?$/)) {
-			endItem(); outSec = ''; itemIndent = -1;
-			tunCount++;
-			inTun = true;
-			tunIndent = -1;
-			push(out, '  tun: &mimogateTun');
-			continue;
-		}
-
 		if (wantRules && !rulesInjected && (m = match(line, /^rules:[ \t]*(.*)$/))) {
 			endItem(); outSec = ''; itemIndent = -1;
 			const rest = trim(replace(m[1], /(^|[ \t]+)#.*$/, ''));
@@ -527,19 +517,7 @@ function cmdPrepare(src, dst) {
 			continue;
 		}
 
-		if (inTun && !match(line, /^[ \t]*(#.*)?$/)) {
-			const ind = match(line, /^([ \t]+)/);
-			const ilen = ind ? length(ind[1]) : 0;
-			if (tunIndent < 0)
-				tunIndent = ilen;
-			if (ilen == tunIndent) {
-				const s = substr(line, tunIndent);
-				if ((m = match(s, /^enable:[ \t]*(.*)$/))) {
-					if (lc(unquoteYaml(m[1])) == 'false')
-						tunOff = true;
-				}
-			}
-		} else if (!match(line, /^[ \t]*(#.*)?$/)) {
+		if (!match(line, /^[ \t]*(#.*)?$/)) {
 			if (!(outSec == 'proxies' && isSeqStart) && isTopLevel) {
 				endItem(); outSec = ''; itemIndent = -1;
 				if ((m = match(line, /^(proxies|proxy-providers):[ \t]*(.*)$/))) {
@@ -569,10 +547,8 @@ function cmdPrepare(src, dst) {
 	if (inRulesSec)
 		flushPendingRules('  ');
 
-	const tunActive = (tunCount == 1 && !tunOff);
-	const tproxyActive = (tproxyPort >= 1 && tproxyPort <= 65535);
-	if (invalid || tunCount > 1 || (tunActive && tproxyActive) || (!tunActive && !tproxyActive))
-		fail('Use a single YAML document with either a top-level tun section or tproxy-port (not both).');
+	if (invalid)
+		fail('Use a single YAML document.');
 	if (!validOutbounds)
 		fail('No valid proxy nodes or providers configured. Replace the template placeholder with a real server or subscription URL.');
 
@@ -583,8 +559,11 @@ function cmdPrepare(src, dst) {
 	const panelPort = (rawPort >= 1 && rawPort <= 65535) ? rawPort : 9090;
 	const panelSecret = getenv('PANEL_SECRET') ?? uci.get('mimogate', 'config', 'panel_secret') ?? '';
 	const panelUrl = getenv('PANEL_URL') || DEFAULT_PANEL_URL;
+	let logLevel = lc(trim('' + (getenv('LOG_LEVEL') ?? uci.get('mimogate', 'config', 'log_level') ?? '')));
+	if (index([ 'error', 'warning', 'info', 'debug' ], logLevel) < 0)
+		logLevel = 'warning';
 
-	push(out, '<<: *mimogateConfig', 'routing-mark: ' + coreMark);
+	push(out, '<<: *mimogateConfig', 'routing-mark: ' + coreMark, 'log-level: ' + logLevel);
 
 	if (panelEnabled) {
 		push(out,
@@ -600,8 +579,9 @@ function cmdPrepare(src, dst) {
 		);
 	}
 
-	if (tproxyActive) {
+	if (inboundMode == 'tproxy') {
 		push(out,
+			'tproxy-port: ' + tproxyPort,
 			'allow-lan: true',
 			'bind-address: "*"',
 			'tun:',
@@ -609,12 +589,19 @@ function cmdPrepare(src, dst) {
 		);
 	} else {
 		push(out,
+			'tproxy-port: 0',
 			'tun:',
-			'  <<: *mimogateTun',
 			'  enable: true',
 			'  device: ' + tunDev,
+			'  stack: system',
+			'  gso: true',
+			'  gso-max-size: 65536',
 			'  auto-route: false',
-			'  auto-redirect: false'
+			'  auto-redirect: false',
+			'  auto-detect-interface: true',
+			'  dns-hijack:',
+			'    - any:53',
+			'    - tcp://any:53'
 		);
 	}
 

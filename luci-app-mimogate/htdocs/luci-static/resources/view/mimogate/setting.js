@@ -229,6 +229,13 @@ return view.extend({
 			_('Enable MimoGate and start on boot.'));
 		o.rmempty = false;
 
+		o = s.taboption('general', form.ListValue, 'inbound_mode', _('Inbound mode'),
+			_('Select transparent proxy inbound mode.'));
+		o.value('tproxy', 'TProxy');
+		o.value('tun', 'TUN');
+		o.default = 'tproxy';
+		o.rmempty = false;
+
 		const parsePortSpec = p => {
 			const m = String(p || '').trim().match(/^(\d+)(?:-(\d+))?$/);
 			if (!m) return null;

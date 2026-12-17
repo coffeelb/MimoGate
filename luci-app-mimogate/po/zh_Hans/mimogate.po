@@ -13,8 +13,8 @@ msgstr "清空日志"
 msgid "Configuration is valid."
 msgstr "配置有效。"
 
-msgid "Edit the Mihomo YAML configuration directly. It is validated with \"mihomo -t\" before it is saved."
-msgstr "直接编辑 Mihomo 的 YAML 配置。保存前会通过“mihomo -t”校验。"
+msgid "Edit the Mihomo YAML configuration directly. Inbound mode and dashboard are configured on the Proxy settings page, and log level on the Status & logs page. Validated with \"mihomo -t\" before saving."
+msgstr "直接编辑 Mihomo 的 YAML 配置。入站模式和控制面板请在「代理设置」页配置，日志级别请在「状态日志」页配置。保存前会通过“mihomo -t”校验。"
 
 msgid "No log entries yet."
 msgstr "暂无日志。"
@@ -294,8 +294,8 @@ msgstr "检测中..."
 msgid "Could not run connectivity check."
 msgstr "无法执行连通性检测。"
 
-msgid "Use a single YAML document with either a top-level tun section or tproxy-port (not both)."
-msgstr "请使用单个 YAML 文档，且仅配置顶层 tun 或 tproxy-port（二者不可同时启用）。"
+msgid "Use a single YAML document."
+msgstr "请使用单个 YAML 文档。"
 
 msgid "No valid proxy nodes or providers configured. Replace the template placeholder with a real server or subscription URL."
 msgstr "未配置有效的代理节点或订阅，请将模板中的占位服务器或订阅地址替换为真实配置。"
@@ -317,3 +317,45 @@ msgstr "-- 添加 MAC 或 IP --"
 
 msgid "Conflicts with bypass list: %s"
 msgstr "与不代理（直连）客户端列表冲突：%s"
+
+msgid "Inbound mode"
+msgstr "入站模式"
+
+msgid "Select transparent proxy inbound mode."
+msgstr "选择透明代理的入站接管模式。"
+
+msgid "Log level"
+msgstr "日志级别"
+
+msgid "Unable to update log level."
+msgstr "无法更新日志级别。"
+
+msgid "Log level updated and MimoGate restarted."
+msgstr "日志级别已更新，MimoGate 已重启。"
+
+msgid "Log level updated."
+msgstr "日志级别已更新。"
+
+msgid "Invalid log level."
+msgstr "无效的日志级别。"
+
+msgid "Could not save log level."
+msgstr "无法保存日志级别。"
+
+msgid "Log level saved, but service restart failed."
+msgstr "日志级别已保存，但服务重启失败。"
+
+msgid "Inbound mode must be \"tproxy\" or \"tun\"."
+msgstr "入站模式必须是 \"tproxy\" 或 \"tun\"。"
+
+msgid "TProxy and TUN settings are managed on the Proxy settings page. Remove tproxy-port and tun from the YAML configuration."
+msgstr "TProxy 和 TUN 入站由「代理设置」页面统一管理，请从 YAML 配置中移除 tproxy-port 和 tun。"
+
+msgid "Log settings are managed on the Status & logs page. Remove log-level from the YAML configuration."
+msgstr "日志级别由「状态日志」页面统一管理，请从 YAML 配置中移除 log-level。"
+
+msgid "Dashboard settings are managed on the Proxy settings page. Remove external-controller, external-ui, and secret from the YAML configuration."
+msgstr "控制面板由「代理设置」页面统一管理，请从 YAML 配置中移除 external-controller、external-ui 和 secret。"
+
+msgid "routing-mark is managed automatically by MimoGate. Remove it from the YAML configuration."
+msgstr "routing-mark 由 MimoGate 自动管理，请从 YAML 配置中移除。"

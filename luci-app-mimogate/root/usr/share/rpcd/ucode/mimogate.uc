@@ -70,11 +70,13 @@ function status(request) {
 		const instance = state?.mimogate?.instances?.main;
 		const cnStat = fs.stat(cnCache);
 		const uci = cursor();
+		const logLevel = uci.get('mimogate', 'config', 'log_level');
 		request.reply({
 			ok: true,
 			running: !!instance?.running,
 			pid: instance?.running ? instance.pid : null,
 			enabled: uci.get('mimogate', 'config', 'enabled') == '1',
+			log_level: index([ 'error', 'warning', 'info', 'debug' ], logLevel) >= 0 ? logLevel : 'warning',
 			panel_enabled: uci.get('mimogate', 'config', 'panel_enabled') == '1',
 			installed: fs.access(core, 'x'),
 			configured: !!fs.stat(config)?.size,
@@ -108,32 +110,6 @@ function readConfig(request) {
 	return { ok: true, content, saved };
 }
 
-function stripPanelKeys(text) {
-	const out = [];
-	let skip = false;
-	let first = true;
-	for (let line in split(text, '\n')) {
-		let check = replace(line, /\r$/, '');
-		if (first) {
-			check = replace(check, /^\xef\xbb\xbf/, '');
-			first = false;
-		}
-		if (match(check, /^(external-controller(-tls)?|external-ui(-url)?|secret):([ \t]|$)/)) {
-			skip = true;
-			continue;
-		}
-		if (skip) {
-			if (match(check, /^[ \t]+/))
-				continue;
-			skip = false;
-			if (check == '' && (!length(out) || replace(out[length(out) - 1], /\r$/, '') == ''))
-				continue;
-		}
-		push(out, line);
-	}
-	return join('\n', out);
-}
-
 function mkStaging(pattern, files, unlock) {
 	const p = fs.popen('/bin/mktemp -d ' + pattern);
 	const dir = p ? trim(p.read('line') ?? '') : '';
@@ -151,7 +127,7 @@ function mkStaging(pattern, files, unlock) {
 }
 
 function validateInput(request, save) {
-	let content = request.args.content;
+	const content = request.args.content;
 	if (saving)
 		return failure('Another configuration check is already in progress. Please try again shortly.');
 	if (type(content) != 'string' || !length(trim(content)) || index(content, chr(0)) >= 0)
@@ -160,8 +136,6 @@ function validateInput(request, save) {
 		return failure('The configuration file exceeds the 48 KiB web editor limit.');
 	if (!fs.access(core, 'x'))
 		return failure('Mihomo core was not found.');
-	if (save)
-		content = stripPanelKeys(content);
 
 	if (!fs.stat(directory) && !fs.mkdir(directory, 0o700) && !fs.stat(directory))
 		return failure('Could not create the configuration directory.');
@@ -186,6 +160,32 @@ function validateInput(request, save) {
 		request.reply(st.cleanup(save ? { ok: true, content } : { ok: true }));
 	});
 	return deferred ?? st.cleanup(failure('Could not run Mihomo validation, or validation timed out.'));
+}
+
+function setLogLevel(request) {
+	const level = lc(trim('' + (request.args.level ?? '')));
+	if (index([ 'error', 'warning', 'info', 'debug' ], level) < 0)
+		return failure('Invalid log level.');
+
+	const uci = cursor();
+	uci.load('mimogate');
+	uci.set('mimogate', 'config', 'log_level', level);
+	if (!uci.commit('mimogate'))
+		return failure('Could not save log level.');
+
+	return bus.defer('service', 'list', { name: 'mimogate' }, (code, state) => {
+		const running = code == 0 && !!state?.mimogate?.instances?.main?.running;
+		if (!running)
+			return request.reply({ ok: true, level, restarted: false });
+
+		if (!exec(init, [ 'restart' ], result => {
+			const detail = trim((result?.stderr ?? '') + (result?.stdout ?? ''));
+			request.reply(result?.code == 0
+				? { ok: true, level, restarted: true }
+				: failure('Log level saved, but service restart failed.', substr(detail, 0, 4096)));
+		}))
+			request.reply(failure('Log level saved, but service restart failed.'));
+	}) ?? { ok: true, level, restarted: false };
 }
 
 function connectionCheck(request) {
@@ -241,6 +241,7 @@ return {
 		read_config: { args: { defaults: false }, call: readConfig },
 		check_config: { args: { content: '' }, call: request => validateInput(request, false) },
 		save_config: { args: { content: '' }, call: request => validateInput(request, true) },
+		set_log_level: { args: { level: '' }, call: setLogLevel },
 		service_action: { args: { action: '' }, call: serviceAction }
 	}
 };

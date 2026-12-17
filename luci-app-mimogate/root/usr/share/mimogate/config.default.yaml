@@ -1,8 +1,5 @@
 mode: rule
-log-level: warning
-allow-lan: true
 ipv6: true
-tproxy-port: 7893
 
 proxies:
   - name: main-out

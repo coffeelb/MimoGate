@@ -206,7 +206,7 @@ return view.extend({
 			E('div', { 'class': 'cbi-section' }, [
 				E('h3', _('Configuration editor')),
 				E('div', { 'class': 'cbi-section-descr' },
-					_('Edit the Mihomo YAML configuration directly. It is validated with "mihomo -t" before it is saved.')),
+					_('Edit the Mihomo YAML configuration directly. Inbound mode and dashboard are configured on the Proxy settings page, and log level on the Status & logs page. Validated with "mihomo -t" before saving.')),
 				E('div', { 'class': 'cbi-section-node', 'style': 'padding: 1em' }, [
 					editor,
 					E('div', { 'style': 'display:flex; gap:.5em; flex-wrap:wrap; margin-top:.75em' }, [
