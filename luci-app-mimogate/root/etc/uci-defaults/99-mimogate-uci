@@ -45,5 +45,6 @@ fi
 uci -q commit mimogate
 /etc/init.d/mimogate enable 2>/dev/null
 rm -f "$WORKDIR/proxy-ports" "$WORKDIR/settings" "$WORKDIR/access-control"
+[ -x /etc/init.d/firewall ] && /etc/init.d/firewall reload >/dev/null 2>&1 || true
 
 exit 0

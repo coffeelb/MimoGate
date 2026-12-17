@@ -33,7 +33,7 @@ const STATUS_CSS = `
 	flex-wrap: wrap;
 	align-items: center;
 	gap: 10px 26px;
-	padding: 10px 14px;
+	padding: 10px 14px 1rem;
 }
 .mimogate-conn-item {
 	display: inline-flex;
@@ -54,18 +54,18 @@ const STATUS_CSS = `
 html[data-darkmode="true"] .mimogate-conn-status.success { color: #4ade80; background: rgba(74, 222, 128, .15); }
 html[data-darkmode="true"] .mimogate-conn-status.danger { color: #f87171; background: rgba(248, 113, 113, .15); }
 html[data-darkmode="true"] .mimogate-conn-status.muted { color: #9ca3af; background: rgba(156, 163, 175, .15); }
+.mimogate-log-header,
 .mimogate-log-toolbar {
 	display: flex;
 	align-items: center;
-	justify-content: space-between;
 	flex-wrap: wrap;
 	gap: 8px;
-	margin-bottom: 10px;
 }
-.mimogate-log-tabs {
-	display: inline-flex;
-	flex-wrap: wrap;
-	gap: 6px;
+.mimogate-log-toolbar {
+	margin-left: auto;
+	justify-content: flex-end;
+	font-size: 1rem;
+	font-weight: normal;
 }
 .mimogate-log-error:empty {
 	display: none;
@@ -91,90 +91,98 @@ return view.extend({
 	handleReset: null,
 
 	render() {
-		const logSources = {
-			mimogate: { label: _('MimoGate log'), file: MIMOGATE_LOG_FILE, clearAction: 'clear_log' },
-			mihomo: { label: _('Mihomo log'), file: MIHOMO_LOG_FILE, clearAction: 'clear_mihomo_log' }
+		const createLogPanel = (meta) => {
+			let pending = null;
+			const errorEl = E('p', { 'class': 'mimogate-log-error', 'role': 'status' });
+			const textareaEl = E('textarea', {
+				'class': 'cbi-input-textarea',
+				'readonly': 'readonly',
+				'wrap': 'off',
+				'rows': 12,
+				'style': 'width:100%; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:12px; line-height:1.45'
+			});
+
+			const renderText = (text, forceBottom) => {
+				const nextText = text || _('No log entries yet.');
+				if (!forceBottom && textareaEl.value === nextText)
+					return;
+
+				const atBottom = forceBottom || (textareaEl.scrollHeight - textareaEl.scrollTop - textareaEl.clientHeight < 20);
+				textareaEl.value = nextText;
+				if (atBottom)
+					textareaEl.scrollTop = textareaEl.scrollHeight;
+			};
+
+			const sync = (forceBottom = false) => {
+				if (pending && !forceBottom)
+					return pending;
+
+				const request = readLogFile(meta.file).then(text => {
+					if (pending === request) {
+						dom.content(errorEl, '');
+						renderText(text, forceBottom);
+					}
+				}).catch(error => {
+					if (pending === request) {
+						const message = _('Unable to read the log.');
+						textareaEl.value = '';
+						dom.content(errorEl, error.message ? message + ' ' + error.message : message);
+					}
+				}).finally(() => {
+					if (pending === request)
+						pending = null;
+				});
+				pending = request;
+				return request;
+			};
+
+			const clearBtn = E('button', {
+				'type': 'button',
+				'class': 'btn cbi-button cbi-button-negative',
+				'click': ui.createHandlerFn(this, async () => {
+					try {
+						const res = await serviceAction(meta.clearAction);
+						if (!res?.ok)
+							throw new Error([ res?.message ? _(res.message) : _('Service action failed.'), res?.detail ].filter(Boolean).join('\n'));
+						await sync(true);
+					}
+					catch (e) {
+						ui.addNotification(null, E('p', e.message), 'danger');
+					}
+				})
+			}, _('Clear log'));
+
+			return {
+				sync,
+				el: E('div', { 'class': 'cbi-section' }, [
+					E('h3', { 'class': 'mimogate-log-header' }, [
+						meta.label,
+						E('span', { 'class': 'mimogate-log-toolbar' }, [ clearBtn ])
+					]),
+					E('div', { 'class': 'cbi-section-node', 'style': 'padding: 1em' }, [
+						errorEl,
+						textareaEl
+					])
+				])
+			};
 		};
 
-		let activeKey = 'mimogate';
-		let pending = null;
-
-		const errorEl = E('p', { 'class': 'mimogate-log-error', 'role': 'status' });
-		const textareaEl = E('textarea', {
-			'class': 'cbi-input-textarea',
-			'readonly': 'readonly',
-			'wrap': 'off',
-			'rows': 22,
-			'style': 'width:100%; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:12px; line-height:1.45'
+		const mimogatePanel = createLogPanel({
+			label: _('MimoGate log'),
+			file: MIMOGATE_LOG_FILE,
+			clearAction: 'clear_log'
 		});
 
-		const renderText = (text, forceBottom) => {
-			const nextText = text || _('No log entries yet.');
-			if (!forceBottom && textareaEl.value === nextText)
-				return;
+		const mihomoPanel = createLogPanel({
+			label: _('Mihomo log'),
+			file: MIHOMO_LOG_FILE,
+			clearAction: 'clear_mihomo_log'
+		});
 
-			const atBottom = forceBottom || (textareaEl.scrollHeight - textareaEl.scrollTop - textareaEl.clientHeight < 20);
-			textareaEl.value = nextText;
-			if (atBottom)
-				textareaEl.scrollTop = textareaEl.scrollHeight;
-		};
-
-		const syncActiveLog = (forceBottom = false) => {
-			if (pending && !forceBottom)
-				return pending;
-
-			const request = readLogFile(logSources[activeKey].file).then(text => {
-				if (pending === request) {
-					dom.content(errorEl, '');
-					renderText(text, forceBottom);
-				}
-			}).catch(error => {
-				if (pending === request) {
-					const message = _('Unable to read the log.');
-					textareaEl.value = '';
-					dom.content(errorEl, error.message ? message + ' ' + error.message : message);
-				}
-			}).finally(() => {
-				if (pending === request)
-					pending = null;
-			});
-			pending = request;
-			return request;
-		};
-
-		const tabBtns = Object.entries(logSources).map(([ key, meta ]) => E('button', {
-			'type': 'button',
-			'class': 'btn cbi-button' + (key === activeKey ? ' cbi-button-action' : ''),
-			'data-log-key': key,
-			'click': () => {
-				if (activeKey === key)
-					return;
-				activeKey = key;
-				pending = null;
-				dom.content(errorEl, '');
-				textareaEl.value = '';
-				for (const btn of tabBtns)
-					btn.classList.toggle('cbi-button-action', btn.dataset.logKey === activeKey);
-				syncActiveLog(true);
-			}
-		}, meta.label));
-
-		const clearBtn = E('button', {
-			'type': 'button',
-			'class': 'btn cbi-button cbi-button-negative',
-			'click': ui.createHandlerFn(this, async () => {
-				try {
-					const res = await serviceAction(logSources[activeKey].clearAction);
-					if (!res?.ok)
-						throw new Error([ res?.message ? _(res.message) : _('Service action failed.'), res?.detail ].filter(Boolean).join('\n'));
-					pending = null;
-					await syncActiveLog(true);
-				}
-				catch (e) {
-					ui.addNotification(null, E('p', e.message), 'danger');
-				}
-			})
-		}, _('Clear log'));
+		const syncLogs = (forceBottom = false) => Promise.all([
+			mimogatePanel.sync(forceBottom),
+			mihomoPanel.sync(forceBottom)
+		]);
 
 		const connItem = (label, site) => {
 			const statusEl = E('span', { 'class': 'mimogate-conn-status muted' }, _('unchecked'));
@@ -209,8 +217,8 @@ return view.extend({
 			]);
 		};
 
-		window.setTimeout(() => syncActiveLog(true), 0);
-		poll.add(() => document.hidden ? Promise.resolve() : syncActiveLog(false), POLL_INTERVAL);
+		window.setTimeout(() => syncLogs(true), 0);
+		poll.add(() => document.hidden ? Promise.resolve() : syncLogs(), POLL_INTERVAL);
 
 		return E('div', { 'class': 'cbi-map' }, [
 			E('style', [ STATUS_CSS ]),
@@ -221,19 +229,10 @@ return view.extend({
 					connItem(_('Google'), 'google')
 				])
 			]),
-			E('div', { 'class': 'cbi-section' }, [
-				E('h3', _('Runtime logs')),
-				E('div', { 'class': 'cbi-section-node', 'style': 'padding: 1em' }, [
-					E('div', { 'class': 'mimogate-log-toolbar' }, [
-						E('div', { 'class': 'mimogate-log-tabs' }, tabBtns),
-						clearBtn
-					]),
-					errorEl,
-					textareaEl,
-					E('div', { 'style': 'margin-top: 6px; text-align: right' },
-						E('small', {}, _('Refresh every %d seconds.').format(POLL_INTERVAL)))
-				])
-			])
+			mimogatePanel.el,
+			mihomoPanel.el,
+			E('div', { 'style': 'margin-top: 6px; text-align: right' },
+				E('small', {}, _('Refresh every %d seconds.').format(POLL_INTERVAL)))
 		]);
 	}
 });

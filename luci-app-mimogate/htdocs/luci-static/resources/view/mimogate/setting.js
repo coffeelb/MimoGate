@@ -53,6 +53,44 @@ function rpcError(res, fallback) {
 	return [ res?.message ? _(res.message) : fallback, res?.detail ].filter(Boolean).join('\n');
 }
 
+function parseIp4Cidr(s) {
+	const m = s.match(/^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})(?:\/([0-9]{1,2}))?$/);
+	if (!m)
+		return null;
+	for (let i = 1; i <= 4; i++)
+		if (+m[i] > 255) return null;
+	if (m[5] != null && +m[5] > 32)
+		return null;
+	return m[5] != null ? s : s + '/32';
+}
+
+function parseIp6Cidr(s) {
+	if (!s.includes(':'))
+		return null;
+	const parts = s.split('/');
+	if (parts.length > 2)
+		return null;
+	const [ addr, pref ] = parts;
+	if (pref != null && (!/^[0-9]{1,3}$/.test(pref) || +pref > 128))
+		return null;
+	if (!/^[0-9a-fA-F:]+$/.test(addr) || addr.includes(':::'))
+		return null;
+	const halves = addr.split('::');
+	if (halves.length > 2)
+		return null;
+	let groups = 0;
+	for (const h of halves) {
+		if (!h) continue;
+		for (const g of h.split(':')) {
+			if (!/^[0-9a-fA-F]{1,4}$/.test(g)) return null;
+			groups++;
+		}
+	}
+	if ((halves.length === 1 && groups !== 8) || (halves.length === 2 && groups >= 8))
+		return null;
+	return (pref != null ? addr + '/' + pref : addr + '/128').toLowerCase();
+}
+
 function filterRouterHosts(hosts, devices) {
 	const local = new Set();
 	for (const d of Object.values(devices || {})) {
@@ -87,7 +125,15 @@ return view.extend({
 		const barPanelEl = E('div', { 'class': 'v' }, '—');
 		const barCnEl = E('div', { 'class': 'v' }, '—');
 		const barVerEl = E('div', { 'class': 'v' }, verRes?.ok ? shortVersion(verRes.version) : _('Unknown'));
-		const cnStateEl = E('span', {}, '—');
+		let cnStateText = '—';
+		let cnStateEl = null;
+		let cnUpdateBtn = null;
+		let cnUpdating = false;
+		const setCnState = text => {
+			cnStateText = text;
+			if (cnStateEl)
+				dom.content(cnStateEl, text);
+		};
 
 		const statusItem = (label, valEl) => E('div', {}, [
 			E('div', { 'class': 'k' }, label),
@@ -102,7 +148,7 @@ return view.extend({
 				]);
 				dom.content(barPanelEl, '—');
 				dom.content(barCnEl, '—');
-				dom.content(cnStateEl, '—');
+				setCnState('—');
 				return;
 			}
 			const cls = st.running ? 'success' : 'danger';
@@ -119,37 +165,44 @@ return view.extend({
 				? '%s · %s'.format(_('Bundled'), st.cn_bundled_date)
 				: _('Bundled snapshot');
 			dom.content(barCnEl, cnTime ? '%s · %s'.format(_('Cached'), cnTime.slice(5)) : bundledLabel);
-			dom.content(cnStateEl, cnTime ? '%s · %s'.format(_('Cached'), cnTime) : bundledLabel);
+			setCnState(cnTime ? '%s · %s'.format(_('Cached'), cnTime) : bundledLabel);
 		};
 
 		const syncStatus = () => L.resolveDefault(getStatus(), null).then(st => renderStatus(st?.ok ? st : null));
 
 		renderStatus(statusRes?.ok ? statusRes : null);
 
-		const updateCnBtn = E('button', {
-			'type': 'button',
-			'class': 'btn cbi-button cbi-button-action',
-			'click': ui.createHandlerFn(this, async () => {
-				updateCnBtn.disabled = true;
-				try {
-					const res = await updateCn();
-					if (!res?.ok)
-						throw new Error(rpcError(res, _('Unable to update mainland China IP list.')));
-					await syncStatus();
-					ui.addNotification(null, E('p', res.unchanged
-						? _('Mainland China IP list is already up to date.')
-						: _('Mainland China IP list updated. Restart MimoGate to apply.')), 'info')
-						.scrollIntoView({ block: 'nearest' });
-				}
-				catch (e) {
-					ui.addNotification(null, E('p', e.message), 'danger')
-						.scrollIntoView({ block: 'nearest' });
-				}
-				finally {
-					updateCnBtn.disabled = false;
-				}
-			})
-		}, _('Update list'));
+		const createUpdateCnWidget = () => {
+			cnUpdateBtn = E('button', {
+				'type': 'button',
+				'class': 'btn cbi-button cbi-button-action',
+				'disabled': cnUpdating ? '' : null,
+				'click': ui.createHandlerFn(this, async () => {
+					cnUpdating = true;
+					try {
+						const res = await updateCn();
+						if (!res?.ok)
+							throw new Error(rpcError(res, _('Unable to update mainland China IP list.')));
+						await syncStatus();
+						ui.addNotification(null, E('p', res.unchanged
+							? _('Mainland China IP list is already up to date.')
+							: _('Mainland China IP list updated. Restart MimoGate to apply.')), 'info')
+							.scrollIntoView({ block: 'nearest' });
+					}
+					catch (e) {
+						ui.addNotification(null, E('p', e.message), 'danger')
+							.scrollIntoView({ block: 'nearest' });
+					}
+					finally {
+						cnUpdating = false;
+						if (cnUpdateBtn)
+							cnUpdateBtn.disabled = false;
+					}
+				})
+			}, _('Update list'));
+			cnStateEl = E('span', {}, cnStateText);
+			return E('div', { 'style': 'display:flex; align-items:center; gap:.75em; flex-wrap:wrap' }, [ cnUpdateBtn, cnStateEl ]);
+		};
 
 		const m = new form.Map('mimogate', 'MimoGate', 'minimal LuCI app for Mihomo');
 		const statusSection = E('div', { 'class': 'cbi-section' }, [
@@ -176,23 +229,24 @@ return view.extend({
 			_('Enable MimoGate and start on boot.'));
 		o.rmempty = false;
 
+		const parsePortSpec = p => {
+			const m = String(p || '').trim().match(/^(\d+)(?:-(\d+))?$/);
+			if (!m) return null;
+			const a = +m[1], b = m[2] != null ? +m[2] : a;
+			if (a < 1 || b < 1 || a > 65535 || b > 65535 || a > b) return null;
+			return a === b ? String(a) : `${a}-${b}`;
+		};
 		o = s.taboption('general', form.Value, 'ports', _('Routing ports'),
-			_('Specify ports to proxy, separated by commas.'));
+			_('Specify ports or ranges (e.g. 1-65535) to proxy, separated by commas.'));
 		o.rmempty = false;
 		o.validate = (section_id, value) => {
-			if (!section_id)
-				return true;
-			const parts = String(value || '').split(',').map(p => p.trim());
-			if (!parts.length)
-				return _('Enter ports from 1 to 65535 separated by ASCII commas (,).');
-			for (const p of parts) {
-				if (!/^\d+$/.test(p) || +p < 1 || +p > 65535)
-					return _('Enter ports from 1 to 65535 separated by ASCII commas (,).');
-			}
-			return true;
+			if (!section_id) return true;
+			const parts = String(value || '').split(',');
+			return parts.length && parts.every(parsePortSpec)
+				? true : _('Enter ports or ranges (1-65535) separated by ASCII commas (,).');
 		};
 		o.write = (section_id, value) => {
-			const ports = [ ...new Set(String(value || '').split(',').map(p => String(+p.trim()))) ];
+			const ports = [ ...new Set(String(value || '').split(',').map(parsePortSpec).filter(Boolean)) ];
 			uci.set('mimogate', section_id, 'ports', ports.join(', '));
 		};
 
@@ -234,7 +288,7 @@ return view.extend({
 
 		o = s.taboption('general', form.DummyValue, '_update_cn', _('Mainland China IP'),
 			_('Updates are saved to cache and take effect the next time MimoGate starts.'));
-		o.cfgvalue = () => E('div', { 'style': 'display:flex; align-items:center; gap:.75em; flex-wrap:wrap' }, [ updateCnBtn, cnStateEl ]);
+		o.cfgvalue = createUpdateCnWidget;
 
 		o = s.taboption('access', form.MultiValue, 'listen_interfaces', _('Listen interfaces'),
 			_('Select LAN/VLAN interfaces to proxy.'));
@@ -279,6 +333,25 @@ return view.extend({
 		o.modalonly = false;
 		o.retain = true;
 		o.depends({ 'acl_mode': /^(bypass|proxy)$/, 'ipv6_support': '1' });
+
+		o = fwtool.addMACOption(s, 'access', 'global_clients', _('Global proxy clients'),
+			_('Skip mainland bypass rules and force all public TCP/UDP traffic via proxy for listed devices (IPv4, IPv6, CIDR, or MAC; prefer IP/CIDR so Mihomo rules also bypass mainland routing). Leave empty to disable.'), hosts || {});
+		o.datatype = 'or(macaddr, ip4addr, cidr4, ip6addr, cidr6)';
+		o.modalonly = false;
+		o.optional = true;
+		o.placeholder = _('-- add MAC or IP --');
+
+		this.handleSave = (ev) => {
+			if (s.formvalue('config', 'acl_mode') === 'bypass') {
+				const arr = (f) => { const v = s.formvalue('config', f); return Array.isArray(v) ? v : v ? [v] : []; };
+				const norm = (v) => { const t = String(v || '').trim(); return parseIp4Cidr(t) || parseIp6Cidr(t) || t.toLowerCase(); };
+				const blocked = new Set([ ...arr('acl_mac'), ...arr('acl_ipv4'), ...arr('acl_ipv6') ].map(norm).filter(Boolean));
+				const conflict = arr('global_clients').find((v) => blocked.has(norm(v)));
+				if (conflict)
+					return Promise.reject(new Error(_('Conflicts with bypass list: %s').format(conflict)));
+			}
+			return m.save();
+		};
 
 		poll.add(() => document.hidden ? Promise.resolve() : syncStatus(), POLL_INTERVAL);
 

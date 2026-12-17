@@ -67,17 +67,17 @@ msgstr "请求失败。"
 msgid "The configuration exceeds the web editor size limit."
 msgstr "配置超出网页传输上限。"
 
-msgid "Specify ports to proxy, separated by commas."
-msgstr "指定代理的端口，用逗号隔开。"
+msgid "Specify ports or ranges (e.g. 1-65535) to proxy, separated by commas."
+msgstr "指定代理的端口或端口范围（如 1-65535），用逗号隔开。"
 
-msgid "Enter ports from 1 to 65535 separated by ASCII commas (,)."
-msgstr "请输入 1 到 65535 之间的端口，并用英文逗号（,）隔开。"
+msgid "Enter ports or ranges (1-65535) separated by ASCII commas (,)."
+msgstr "请输入 1 到 65535 之间的端口或端口范围（如 1-65535），并用英文逗号（,）隔开。"
 
 msgid "Mainland China IP"
 msgstr "中国大陆 IP"
 
 msgid "Cached"
-msgstr "缓存"
+msgstr "已更新"
 
 msgid "Bundled"
 msgstr "内置"
@@ -148,8 +148,8 @@ msgstr "无法更新中国大陆 IP 列表。"
 msgid "Invalid service action."
 msgstr "无效的服务操作。"
 
-msgid "Save a YAML configuration on the Config page first."
-msgstr "请先在配置页保存 YAML。"
+msgid "Save a YAML configuration on the Configuration editor page first."
+msgstr "请先在配置编辑页保存 YAML。"
 
 msgid "Access control"
 msgstr "访问控制"
@@ -166,20 +166,17 @@ msgstr "仅列表内设备走代理"
 msgid "Control which LAN devices use Mihomo by MAC, IPv4, IPv6, or CIDR."
 msgstr "按 MAC、IPv4、IPv6 或 CIDR 控制局域网设备是否走 Mihomo（推荐优先选 MAC 可同时覆盖 IPv4/IPv6）。"
 
-msgid "General"
-msgstr "常规"
+msgid "Proxy settings"
+msgstr "代理设置"
 
 msgid "Basic settings"
 msgstr "基础设置"
 
-msgid "Config"
-msgstr "配置"
-
 msgid "Configuration editor"
 msgstr "配置编辑"
 
-msgid "Logs"
-msgstr "日志"
+msgid "Status & logs"
+msgstr "状态日志"
 
 msgid "Running status"
 msgstr "运行状态"
@@ -305,3 +302,18 @@ msgstr "未配置有效的代理节点或订阅，请将模板中的占位服务
 
 msgid "Could not write runtime configuration."
 msgstr "无法写入运行期配置。"
+
+msgid "Global proxy clients require a proxy outbound in configuration."
+msgstr "配置缺少代理出站，无法应用全局代理客户端规则。"
+
+msgid "Global proxy clients"
+msgstr "全局代理客户端"
+
+msgid "Skip mainland bypass rules and force all public TCP/UDP traffic via proxy for listed devices (IPv4, IPv6, CIDR, or MAC; prefer IP/CIDR so Mihomo rules also bypass mainland routing). Leave empty to disable."
+msgstr "所选设备跳过大陆分流和端口过滤，所有公网 TCP/UDP 流量强制走代理（支持 IPv4、IPv6、CIDR 或 MAC；优先填写 IP/CIDR 以便 Mihomo 内核规则同步跳过大陆分流）。留空表示不启用。"
+
+msgid "-- add MAC or IP --"
+msgstr "-- 添加 MAC 或 IP --"
+
+msgid "Conflicts with bypass list: %s"
+msgstr "与不代理（直连）客户端列表冲突：%s"

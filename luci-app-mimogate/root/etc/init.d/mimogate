@@ -18,6 +18,8 @@ TUN_DEVICE=mimogate0
 ROUTE_TABLE=10900
 TUN_MARK=0x40000000
 CORE_MARK=0x20000000
+CT_DIRECT_MARK=0x02000000
+CT_PROXY_MARK=0x04000000
 CN_CACHE="$WORKDIR/cn.nft"
 CN_DEFAULT=/usr/share/mimogate/cn.nft
 CN_URL=https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geoip/cn.list
@@ -59,11 +61,34 @@ clear_routing() {
 	return 0
 }
 
-rollback_start() {
+ensure_fw4_rules() {
+	[ -x /etc/init.d/firewall ] || return 0
+	nft list table inet fw4 >/dev/null 2>&1 || return 0
+	if [ "$PROXY_MODE" = tun ]; then
+		nft list chain inet fw4 forward 2>/dev/null | grep -Fq 'comment "mimogate tunnel"' &&
+			nft list chain inet fw4 forward 2>/dev/null | grep -Fq 'comment "mimogate tunnel reply"' &&
+			nft list chain inet fw4 input 2>/dev/null | grep -Fq 'comment "mimogate tunnel input"' && return 0
+	else
+		nft list chain inet fw4 input 2>/dev/null | grep -Fq 'comment "mimogate tproxy input"' && return 0
+	fi
+	log 'fw4 rules for MimoGate are missing; reloading firewall.'
+	/etc/init.d/firewall reload >/dev/null 2>&1 ||
+		log 'Failed to reload fw4 rules.'
+}
+
+fail_start() {
 	log "$1"
-	rm -f "$RUNTIME_CONFIG" "$RUN_DIR/mimogate.nft"
+	restore_dnsmasq "$(dnsmasq_conf)"
+}
+
+rollback_start() {
+	rm -f "$RUNTIME_CONFIG" "$RUN_DIR/mimogate.nft" "$RUN_DIR/mimogate.dnsmasq.tmp"
 	clear_routing
-	[ "${PROXY_MODE:-}" != tun ] || ip tuntap del mode tun name "$TUN_DEVICE" 2>/dev/null
+	if [ "${PROXY_MODE:-}" = tun ]; then
+		ip link set "$TUN_DEVICE" down 2>/dev/null
+		ip tuntap del mode tun name "$TUN_DEVICE" 2>/dev/null
+	fi
+	fail_start "$1"
 }
 
 update_cn() (
@@ -107,15 +132,20 @@ start_service() {
 	local enabled PROXY_MODE IPV6_ENABLE DNS_PORT dnsmasq_file
 	config_load mimogate
 	config_get_bool enabled config enabled 0
-	[ "$enabled" = 1 ] || return 0
+	[ "$enabled" = 1 ] || {
+		restore_dnsmasq "$(dnsmasq_conf)"
+		clear_mihomo_log
+		return 0
+	}
 
 	START_FAILED=1
-	mkdir -p -m 0700 "$RUN_DIR" "$LOG_DIR" || return 1
-	: > "$LOG_FILE"
-	: > "$CORE_LOG_FILE"
+	mkdir -p -m 0700 "$RUN_DIR" "$LOG_DIR" || {
+		restore_dnsmasq "$(dnsmasq_conf)"
+		return 1
+	}
 
 	if [ ! -x "$CORE" ] || [ ! -s "$CONFIG" ]; then
-		log "Missing Mihomo executable or configuration at $CONFIG."
+		fail_start "Missing Mihomo executable or configuration at $CONFIG."
 		return 1
 	fi
 
@@ -124,24 +154,27 @@ start_service() {
 		ucode "$CONFIG_HELPER" prepare "$CONFIG" "$RUNTIME_CONFIG" 2>>"$LOG_FILE" ||
 		! chmod 0600 "$RUNTIME_CONFIG"; then
 		rm -f "$RUNTIME_CONFIG"
-		log 'Runtime configuration check failed. Review the error above or verify it on the Config page.'
+		fail_start 'Runtime configuration check failed. Review the error above or verify it on the Configuration editor page.'
 		return 1
 	fi
 	if ! check_out="$(SKIP_SYSTEM_IPV6_CHECK=1 "$CORE" -t -d "$WORKDIR" -f "$RUNTIME_CONFIG" 2>&1)"; then
 		rm -f "$RUNTIME_CONFIG"
 		[ -z "$check_out" ] || printf '%s\n' "$check_out" >> "$LOG_FILE"
-		log 'Runtime configuration check failed. Review the error above or verify it on the Config page.'
+		fail_start 'Runtime configuration check failed. Review the error above or verify it on the Configuration editor page.'
 		return 1
 	fi
 
 	local routing family families="-4"
 	routing="$(TUN_DEVICE="$TUN_DEVICE" TUN_MARK="$TUN_MARK" CORE_MARK="$CORE_MARK" \
+		CT_DIRECT_MARK="$CT_DIRECT_MARK" CT_PROXY_MARK="$CT_PROXY_MARK" \
 		ucode "$CONFIG_HELPER" firewall "$RUNTIME_CONFIG" "$RUN_DIR/mimogate.nft" 2>>"$LOG_FILE")" || {
 		rm -f "$RUNTIME_CONFIG" "$RUN_DIR/mimogate.nft"
+		fail_start 'Failed to generate firewall rules.'
 		return 1
 	}
 	eval "$routing"
 	clear_routing
+	ensure_fw4_rules
 
 	if [ "$PROXY_MODE" = tun ]; then
 		ip tuntap add mode tun user root name "$TUN_DEVICE" 2>/dev/null
@@ -171,17 +204,21 @@ start_service() {
 
 	dnsmasq_file="$(dnsmasq_conf)"
 	if [ "$DNS_PORT" -ge 1 ] && [ -x /etc/init.d/dnsmasq ]; then
+		local tmp_dnsmasq="$RUN_DIR/mimogate.dnsmasq.tmp"
 		if mkdir -p "$(dirname "$dnsmasq_file")" &&
-			printf 'no-resolv\nserver=127.0.0.1#%d\n' "$DNS_PORT" > "$dnsmasq_file"; then
-			if /etc/init.d/dnsmasq restart >/dev/null 2>&1; then
+			printf 'no-resolv\nserver=127.0.0.1#%d\n' "$DNS_PORT" > "$tmp_dnsmasq"; then
+			if [ -f "$dnsmasq_file" ] && cmp -s "$tmp_dnsmasq" "$dnsmasq_file"; then
+				rm -f "$tmp_dnsmasq"
+				log "dnsmasq forwarding unchanged on 127.0.0.1:$DNS_PORT."
+			elif mv -f "$tmp_dnsmasq" "$dnsmasq_file" && /etc/init.d/dnsmasq restart >/dev/null 2>&1; then
 				log "dnsmasq forwarding enabled on 127.0.0.1:$DNS_PORT."
 			else
-				restore_dnsmasq "$dnsmasq_file"
+				rm -f "$tmp_dnsmasq"
 				rollback_start 'Failed to enable dnsmasq forwarding.'
 				return 1
 			fi
 		else
-			rm -f "$dnsmasq_file"
+			rm -f "$tmp_dnsmasq"
 			rollback_start 'Failed to enable dnsmasq forwarding.'
 			return 1
 		fi
@@ -189,9 +226,16 @@ start_service() {
 		restore_dnsmasq "$dnsmasq_file"
 	fi
 
+	local mem_mb gomem
+	mem_mb="$(awk '/^MemTotal:/ {printf "%d", $2/1024; exit}' /proc/meminfo 2>/dev/null)"
 	procd_open_instance main
 	# Set up TUN IPv6 even if WAN IPv6 is still coming up.
 	procd_set_param env SKIP_SYSTEM_IPV6_CHECK=1
+	if [ "${mem_mb:-0}" -gt 0 ] && [ "$mem_mb" -le 512 ]; then
+		gomem=$((mem_mb <= 256 ? (mem_mb * 45 / 100) : 192))
+		[ "$gomem" -lt 48 ] && gomem=48
+		procd_append_param env "GOMEMLIMIT=${gomem}MiB"
+	fi
 	procd_set_param command /bin/sh -c 'log="$1"; shift; exec >> "$log" 2>&1; exec "$@"' \
 		mimogate "$CORE_LOG_FILE" "$CORE" -d "$WORKDIR" -f "$RUNTIME_CONFIG"
 	procd_set_param respawn
@@ -204,10 +248,9 @@ start_service() {
 	procd_set_param command /bin/sh -c '
 		while sleep 180; do
 			for f in "$1" "$2"; do
-				[ -f "$f" ] || continue
-				kb="$(du -k "$f" 2>/dev/null)"
-				kb="${kb%%[!0-9]*}"
-				[ "${kb:-0}" -ge 50 ] && : > "$f"
+				[ -s "$f" ] && [ "$(wc -c < "$f" 2>/dev/null || echo 0)" -ge 131072 ] || continue
+				(tail -n 200 "$f" > "$f.trim" && cat "$f.trim" > "$f") 2>/dev/null || : > "$f"
+				rm -f "$f.trim"
 			done
 		done
 	' mimogate-log "$LOG_FILE" "$CORE_LOG_FILE"
@@ -219,12 +262,15 @@ start_service() {
 }
 
 stop_service() {
-	rm -f "$RUNTIME_CONFIG" "$RUN_DIR/mimogate.nft"
+	rm -f "$RUNTIME_CONFIG" "$RUN_DIR/mimogate.nft" "$RUN_DIR/mimogate.dnsmasq.tmp"
 	clear_routing
-	restore_dnsmasq "$(dnsmasq_conf)"
+	case "${action:-}" in
+		restart|reload) ;;
+		*) restore_dnsmasq "$(dnsmasq_conf)" ;;
+	esac
 	if [ "${action:-}" = stop ]; then
-		: > "$LOG_FILE" 2>/dev/null
-		: > "$CORE_LOG_FILE" 2>/dev/null
+		log 'Service stopped.'
+		clear_mihomo_log
 	fi
 }
 
@@ -238,6 +284,7 @@ service_stopped() {
 }
 
 reload_service() {
+	[ ! -s "$RUNTIME_CONFIG" ] || log 'Reloading service...'
 	stop
 	start
 }

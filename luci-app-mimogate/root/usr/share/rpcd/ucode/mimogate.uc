@@ -134,6 +134,22 @@ function stripPanelKeys(text) {
 	return join('\n', out);
 }
 
+function mkStaging(pattern, files, unlock) {
+	const p = fs.popen('/bin/mktemp -d ' + pattern);
+	const dir = p ? trim(p.read('line') ?? '') : '';
+	if (!p || p.close() != 0 || !length(dir))
+		return null;
+	return {
+		dir,
+		cleanup: result => {
+			for (let f in files) fs.unlink(dir + '/' + f);
+			fs.rmdir(dir);
+			if (unlock) saving = false;
+			return result;
+		}
+	};
+}
+
 function validateInput(request, save) {
 	let content = request.args.content;
 	if (saving)
@@ -150,38 +166,26 @@ function validateInput(request, save) {
 	if (!fs.stat(directory) && !fs.mkdir(directory, 0o700) && !fs.stat(directory))
 		return failure('Could not create the configuration directory.');
 
-	const temporary = fs.popen('/bin/mktemp -d /etc/mimogate/.stage.XXXXXX');
-	if (!temporary)
+	const st = mkStaging('/etc/mimogate/.stage.XXXXXX', [ 'runtime.yaml', 'config.yaml' ], true);
+	if (!st)
 		return failure('Could not create a temporary directory.');
 
-	const staging = trim(temporary.read('line') ?? '');
-	if (temporary.close() != 0 || !length(staging))
-		return failure('Could not create a temporary directory.');
-
-	const candidate = staging + '/config.yaml';
-	const runtime = staging + '/runtime.yaml';
-	const cleanup = result => {
-		fs.unlink(runtime);
-		fs.unlink(candidate);
-		fs.rmdir(staging);
-		saving = false;
-		return result;
-	};
-
+	const candidate = st.dir + '/config.yaml';
+	const runtime = st.dir + '/runtime.yaml';
 	if (fs.writefile(candidate, content) != length(content) || !fs.chmod(candidate, 0o600))
-		return cleanup(failure('Could not write the temporary configuration file.'));
+		return st.cleanup(failure('Could not write the temporary configuration file.'));
 
 	saving = true;
 	const deferred = validateConfig(candidate, runtime, error => {
 		if (error)
-			return request.reply(cleanup(error));
+			return request.reply(st.cleanup(error));
 
 		if (save && !fs.rename(candidate, config))
-			return request.reply(cleanup(failure('Could not save the configuration file.')));
+			return request.reply(st.cleanup(failure('Could not save the configuration file.')));
 
-		request.reply(cleanup(save ? { ok: true, content } : { ok: true }));
+		request.reply(st.cleanup(save ? { ok: true, content } : { ok: true }));
 	});
-	return deferred ?? cleanup(failure('Could not run Mihomo validation, or validation timed out.'));
+	return deferred ?? st.cleanup(failure('Could not run Mihomo validation, or validation timed out.'));
 }
 
 function connectionCheck(request) {
@@ -219,7 +223,7 @@ function serviceAction(request) {
 		if (!fs.access(core, 'x'))
 			return failure('Mihomo core was not found.');
 		if (!fs.stat(config)?.size)
-			return failure('Save a YAML configuration on the Config page first.');
+			return failure('Save a YAML configuration on the Configuration editor page first.');
 	}
 
 	return exec(init, [ action ], result => {

@@ -6,17 +6,17 @@
     "depends": { "acl": [ "luci-app-mimogate" ] }
   },
   "admin/services/mimogate/setting": {
-    "title": "General",
+    "title": "Proxy settings",
     "order": 10,
     "action": { "type": "view", "path": "mimogate/setting" }
   },
   "admin/services/mimogate/config": {
-    "title": "Config",
+    "title": "Configuration editor",
     "order": 15,
     "action": { "type": "view", "path": "mimogate/config" }
   },
   "admin/services/mimogate/status": {
-    "title": "Logs",
+    "title": "Status & logs",
     "order": 20,
     "action": { "type": "view", "path": "mimogate/status" }
   }
