@@ -54,7 +54,7 @@ const SS_METHODS = [
 ];
 
 const UTLS_FPS = [ 'chrome', 'firefox', 'safari', 'ios', 'android', 'edge', '360', 'qq', 'random', 'randomized' ];
-const RESERVED_NAMES = new Set([ 'direct', 'reject', 'reject-drop', 'pass', 'compatible', 'main-out', 'auto' ]);
+const RESERVED_NAMES = new Set([ 'direct', 'reject', 'reject-drop', 'pass', 'compatible', 'main-out', 'auto', 'sub-auto' ]);
 const DEFAULT_EXCLUDE_FILTER = '(?i)剩余|到期|官网|流量|重置|过期';
 
 function rpcError(res, fallback) {

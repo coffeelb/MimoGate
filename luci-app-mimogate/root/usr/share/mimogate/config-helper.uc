@@ -12,7 +12,7 @@ const DEFAULT_HEALTH_URL = 'https://www.gstatic.com/generate_204';
 const CN_CACHE = '/etc/mimogate/cn.nft';
 const CN_DEFAULT = '/usr/share/mimogate/cn.nft';
 
-const RESERVED_NAMES = [ 'direct', 'reject', 'reject-drop', 'pass', 'compatible', 'main-out', 'auto' ];
+const RESERVED_NAMES = [ 'direct', 'reject', 'reject-drop', 'pass', 'compatible', 'main-out', 'auto', 'sub-auto' ];
 
 function fail(msg) {
 	warn(msg + '\n');
@@ -981,7 +981,7 @@ function cmdPrepare(src, dst, opts) {
 	if (!info.hasProfile) {
 		push(out,
 			'profile:',
-			'  store-selected: true'
+			'  store-selected: false'
 		);
 	}
 
@@ -1060,19 +1060,41 @@ function cmdPrepare(src, dst, opts) {
 		push(groups, mainGroup);
 
 		if (multi) {
-			const autoGroup = {
-				name: 'auto',
-				type: 'url-test',
-				url: DEFAULT_HEALTH_URL,
-				interval: 300,
-				tolerance: 50,
-				lazy: true
-			};
-			if (length(nodeNames))
-				autoGroup.proxies = nodeNames;
-			if (length(subNames))
-				autoGroup.use = subNames;
-			push(groups, autoGroup);
+			if (length(nodeNames)) {
+				const fbProxies = [ ...nodeNames ];
+				if (length(subNames))
+					push(fbProxies, 'sub-auto');
+				push(groups, {
+					name: 'auto',
+					type: 'fallback',
+					proxies: fbProxies,
+					url: DEFAULT_HEALTH_URL,
+					interval: 300,
+					lazy: true
+				});
+				if (length(subNames)) {
+					push(groups, {
+						name: 'sub-auto',
+						type: 'url-test',
+						hidden: true,
+						use: subNames,
+						url: DEFAULT_HEALTH_URL,
+						interval: 300,
+						tolerance: 50,
+						lazy: true
+					});
+				}
+			} else {
+				push(groups, {
+					name: 'auto',
+					type: 'url-test',
+					use: subNames,
+					url: DEFAULT_HEALTH_URL,
+					interval: 300,
+					tolerance: 50,
+					lazy: true
+				});
+			}
 		}
 		push(out, 'proxy-groups:');
 		for (let g in groups)
