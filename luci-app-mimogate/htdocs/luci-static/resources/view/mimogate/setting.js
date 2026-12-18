@@ -385,8 +385,8 @@ return view.extend({
 			E('div', { 'class': 'cbi-section-node' }, [
 				E('div', { 'class': 'mimogate-status-bar' }, [
 					statusItem(_('Running status'), barStateEl),
-					statusItem(_('Current outbound'), barOutEl),
 					statusItem(_('Panel'), barPanelEl),
+					statusItem(_('Current outbound'), barOutEl),
 					statusItem(_('Mihomo version'), barVerEl)
 				])
 			])
