@@ -51,7 +51,8 @@ function shortVersion(raw) {
 }
 
 function rpcError(res, fallback) {
-	return [ res?.message ? _(res.message) : fallback, res?.detail ].filter(Boolean).join('\n');
+	const detail = typeof res?.detail === 'string' ? res.detail.trim() : '';
+	return [ res?.message ? _(res.message) : fallback, detail ? _(detail) : '' ].filter(Boolean).join('\n');
 }
 
 function parseIp4Cidr(s) {

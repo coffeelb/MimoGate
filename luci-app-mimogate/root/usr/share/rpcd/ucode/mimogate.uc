@@ -102,10 +102,7 @@ function status(request) {
 			enabled: uci.get('mimogate', 'config', 'enabled') == '1',
 			log_level: index([ 'error', 'warning', 'info', 'debug' ], logLevel) >= 0 ? logLevel : 'warning',
 			panel_enabled: uci.get('mimogate', 'config', 'panel_enabled') == '1',
-			installed: fs.access(core, 'x'),
 			configured: (counts.nodes + counts.subs) > 0,
-			enabled_nodes: counts.nodes,
-			enabled_subscriptions: counts.subs,
 			cn_cached: !!cnStat?.size,
 			cn_mtime: cnStat?.size ? cnStat.mtime : null,
 			cn_bundled_date: readBundledCnDate()
@@ -133,10 +130,10 @@ function readConfig(request) {
 	if (length(content) > maxSize)
 		return failure('The configuration file exceeds the 48 KiB web editor limit.');
 
-	return { ok: true, content, saved };
+	return { ok: true, content };
 }
 
-function mkStaging(pattern, files, unlock) {
+function mkStaging(pattern, files) {
 	const p = fs.popen('/bin/mktemp -d ' + pattern);
 	const dir = p ? trim(p.read('line') ?? '') : '';
 	if (!p || p.close() != 0 || !length(dir))
@@ -146,7 +143,7 @@ function mkStaging(pattern, files, unlock) {
 		cleanup: result => {
 			for (let f in files) fs.unlink(dir + '/' + f);
 			fs.rmdir(dir);
-			if (unlock) saving = false;
+			saving = false;
 			return result;
 		}
 	};
@@ -166,7 +163,7 @@ function validateInput(request, save) {
 	if (!fs.stat(directory) && !fs.mkdir(directory, 0o700) && !fs.stat(directory))
 		return failure('Could not create the configuration directory.');
 
-	const st = mkStaging('/etc/mimogate/.stage.XXXXXX', [ 'runtime.yaml', 'config.yaml' ], true);
+	const st = mkStaging('/etc/mimogate/.stage.XXXXXX', [ 'runtime.yaml', 'config.yaml' ]);
 	if (!st)
 		return failure('Could not create a temporary directory.');
 
@@ -212,7 +209,7 @@ function checkNodes(request) {
 	if (!fs.stat(source)?.size)
 		return failure('Could not read the configuration file.');
 
-	const st = mkStaging('/tmp/.mimogate-check.XXXXXX', [ 'runtime.yaml', 'override.json' ], true);
+	const st = mkStaging('/tmp/.mimogate-check.XXXXXX', [ 'runtime.yaml', 'override.json' ]);
 	if (!st)
 		return failure('Could not create a temporary directory.');
 
@@ -266,11 +263,8 @@ function connectionCheck(request) {
 		return failure('Invalid test target.');
 
 	const fetchBin = fs.access('/bin/uclient-fetch', 'x') ? '/bin/uclient-fetch' : '/usr/bin/uclient-fetch';
-	const started = clock(true);
 	return exec(fetchBin, [ '-q', '-T', '5', '-O', '/dev/null', url ], result => {
-		const finished = clock(true);
-		const ms = int(((finished[0] - started[0]) * 1000) + ((finished[1] - started[1]) / 1000000));
-		request.reply({ ok: true, result: result?.code == 0, ms: ms >= 0 ? ms : 0 });
+		request.reply({ ok: true, result: result?.code == 0 });
 	}) ?? failure('Could not run connectivity check.');
 }
 
@@ -284,7 +278,7 @@ function updateCn(request) {
 
 function serviceAction(request) {
 	const action = request.args.action;
-	if (index([ 'start', 'stop', 'restart', 'enable', 'disable', 'clear_log', 'clear_mihomo_log' ], action) < 0)
+	if (index([ 'start', 'stop', 'restart', 'clear_log', 'clear_mihomo_log' ], action) < 0)
 		return failure('Invalid service action.');
 
 	if (action == 'start' || action == 'restart') {

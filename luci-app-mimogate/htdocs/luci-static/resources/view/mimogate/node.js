@@ -43,7 +43,8 @@ const RESERVED_NAMES = new Set([ 'direct', 'reject', 'reject-drop', 'pass', 'com
 const DEFAULT_EXCLUDE_FILTER = '(?i)剩余|到期|官网|流量|重置|过期';
 
 function rpcError(res, fallback) {
-	return [ res?.message ? _(res.message) : fallback, res?.detail ].filter(Boolean).join('\n');
+	const detail = typeof res?.detail === 'string' ? res.detail.trim() : '';
+	return [ res?.message ? _(res.message) : fallback, detail ? _(detail) : '' ].filter(Boolean).join('\n');
 }
 
 function decodeBase64Utf8(str) {
@@ -98,13 +99,15 @@ function applyTransport(node, qVal) {
 	}
 }
 
-function applyTls(node, qVal, defFp) {
+function applyTls(node, qVal, allowUtls, defFp) {
 	const sni = qVal([ 'sni', 'peer', 'serverName' ]);
 	if (sni) node.tls_sni = sni;
 	if ([ '1', 'true', 'yes' ].includes(qVal([ 'allowInsecure', 'allow_insecure', 'insecure' ]).toLowerCase()))
 		node.tls_insecure = '1';
 	const alpn = qVal([ 'alpn' ]);
 	if (alpn) node.tls_alpn = alpn;
+	if (!allowUtls)
+		return;
 	const fp = qVal([ 'fp', 'fingerprint' ]);
 	if (fp) {
 		node.utls_enabled = '1';
@@ -202,7 +205,7 @@ function parseShareUri(rawLine) {
 		const password = safeDecodeComponent(userinfo) || qVal([ 'password', 'auth' ]);
 		if (!password) throw new Error(_('Missing Hysteria2 password.'));
 		const node = makeNode('hysteria2', { password });
-		applyTls(node, qVal);
+		applyTls(node, qVal, false);
 		if (qVal([ 'obfs' ]).toLowerCase() === 'salamander' && qVal([ 'obfs-password' ])) {
 			node.obfs_type = 'salamander';
 			node.obfs_password = qVal([ 'obfs-password' ]);
@@ -228,11 +231,11 @@ function parseShareUri(rawLine) {
 			node.security = 'reality';
 			node.reality_public_key = qVal([ 'pbk', 'publicKey' ]);
 			if (qVal([ 'sid', 'shortId' ])) node.reality_short_id = qVal([ 'sid', 'shortId' ]);
-			applyTls(node, qVal, 'chrome');
+			applyTls(node, qVal, true, 'chrome');
 			delete node.utls_enabled;
 		} else if (sec === 'tls') {
 			node.security = 'tls';
-			applyTls(node, qVal);
+			applyTls(node, qVal, true);
 		} else {
 			node.security = 'none';
 		}
@@ -244,7 +247,7 @@ function parseShareUri(rawLine) {
 		if (!password) throw new Error(_('Missing Trojan password.'));
 		const node = makeNode('trojan', { password });
 		applyTransport(node, qVal);
-		applyTls(node, qVal);
+		applyTls(node, qVal, true);
 		return node;
 	}
 
@@ -257,7 +260,7 @@ function parseShareUri(rawLine) {
 		if (qVal([ 'congestion_control', 'congestion' ])) node.congestion_control = qVal([ 'congestion_control', 'congestion' ]);
 		if (qVal([ 'udp_relay_mode' ])) node.udp_relay_mode = qVal([ 'udp_relay_mode' ]);
 		if (isTruthy(qVal([ 'zero_rtt_handshake', '0rtt', 'reduce_rtt' ]))) node.zero_rtt_handshake = '1';
-		applyTls(node, qVal);
+		applyTls(node, qVal, false);
 		return node;
 	}
 
@@ -265,7 +268,7 @@ function parseShareUri(rawLine) {
 		const password = safeDecodeComponent(userinfo);
 		if (!password) throw new Error(_('Missing AnyTLS password.'));
 		const node = makeNode('anytls', { password });
-		applyTls(node, qVal);
+		applyTls(node, qVal, true);
 		return node;
 	}
 
@@ -662,7 +665,7 @@ return view.extend({
 		addOpt(s, form.Flag, 'utls_enabled', _('Enable uTLS'), null, {
 			modalonly: true, default: '0',
 			depends: [
-				[ 'type', /^(hysteria2|trojan|anytls)$/ ],
+				[ 'type', /^(trojan|anytls)$/ ],
 				{ 'type': 'vless', 'security': 'tls' }
 			]
 		});
@@ -671,7 +674,6 @@ return view.extend({
 			depends: [
 				{ 'type': 'vless', 'security': 'reality' },
 				{ 'type': 'vless', 'security': 'tls', 'utls_enabled': '1' },
-				{ 'type': 'hysteria2', 'utls_enabled': '1' },
 				{ 'type': 'trojan', 'utls_enabled': '1' },
 				{ 'type': 'anytls', 'utls_enabled': '1' }
 			]
