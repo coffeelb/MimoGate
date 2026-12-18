@@ -1005,6 +1005,8 @@ function cmdPrepare(src, dst, opts) {
 			'  enable: true',
 			'  device: ' + tunDev,
 			'  stack: system',
+			'  gso: true',
+			'  gso-max-size: 65536',
 			'  auto-route: false',
 			'  auto-redirect: false',
 			'  auto-detect-interface: true',

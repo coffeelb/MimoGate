@@ -24,7 +24,7 @@ It pairs **clean multi-node & subscription management** with **non-intrusive raw
   - Rejects UI/runtime-managed top-level sections (`proxies`, `proxy-providers`, `tproxy-port`, `tun`, `log-level`, `external-controller*`, `external-ui*`, `secret`, `routing-mark`) in `config.yaml` with clear errors so there is a single unambiguous source of truth.
 
 - **Dedicated nftables Transparent Proxy & One-Click TProxy / TUN Switching**
-  - Switch directly between **TProxy** (default, TCP + UDP on port `7893`) and **TUN** (`mimogate0`, `system` stack) in **Proxy settings**, managing its own `table inet mimogate` firewall rules and policy routing without relying on Mihomo's `auto-route` / `auto-redirect`.
+  - Switch directly between **TProxy** (default, TCP + UDP on port `7893`) and **TUN** (`mimogate0`, `system` stack with Linux GSO) in **Proxy settings**, managing its own `table inet mimogate` firewall rules and policy routing without relying on Mihomo's `auto-route` / `auto-redirect`.
   - **TProxy TCP Socket Fast-Path & Lean nftables Hot-Path**: Established TProxy TCP flows match `socket transparent 1 socket wildcard 0` (`kmod-nft-socket`) early in `prerouting` to bypass ACL, port, private-range, and China IP lookups without consuming conntrack mark bits.
   - **Kernel-Level Mainland China IP Bypass**: Ships with a bundled mainland China IPv4/IPv6 CIDR dataset (`cn.nft`) that bypasses Mihomo directly in nftables to significantly reduce core load. Supports one-click online updates in LuCI, validated with `nft -c` before caching.
   - **Selective Port & Range Interception**: Only intercepts common ports by default (`53, 80, 443, 853, 3478, 3479, 5222, 5349, 8443, 19302, 19305`) while bypassing all other ports, keeping bulk traffic away from the proxy core. Supports single ports and port ranges (e.g. `1-65535`) in LuCI Proxy settings. When `dns.enhanced-mode: fake-ip` is configured in `config.yaml`, MimoGate automatically detects the fake-ip IPv4/IPv6 ranges and routes them to the proxy regardless of port.
@@ -53,7 +53,7 @@ It pairs **clean multi-node & subscription management** with **non-intrusive raw
 
 ```text
 .
-├── luci-app-mimogate/   # MimoGate LuCI app (depends on luci-base, luci-app-firewall, mihomo, kmod-tun, kmod-nft-tproxy, kmod-nft-socket, firewall4, ca-bundle)
+├── luci-app-mimogate/   # MimoGate LuCI app (depends on luci-base, luci-app-firewall, mihomo, ip-full, kmod-tun, kmod-nft-tproxy, kmod-nft-socket, firewall4, ca-bundle)
 └── mihomo-meta/         # OpenWrt package for Mihomo core (MetaCubeX/mihomo, built with with_gvisor)
 ```
 

@@ -192,7 +192,7 @@ start_service() {
 			rollback_start "Timed out waiting for $TUN_DEVICE to be released."
 			return 1
 		fi
-		ip tuntap add mode tun user root name "$TUN_DEVICE" 2>>"$LOG_FILE" &&
+		ip tuntap add mode tun user root vnet_hdr name "$TUN_DEVICE" 2>>"$LOG_FILE" &&
 			ip addr flush dev "$TUN_DEVICE" 2>/dev/null &&
 			ip link set "$TUN_DEVICE" up 2>>"$LOG_FILE" || {
 			rollback_start "Failed to create or bring up $TUN_DEVICE."
