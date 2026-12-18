@@ -203,7 +203,7 @@ return view.extend({
 			}
 			const buckets = [];
 			if (groups.length) buckets.push([ _('Auto / Groups'), groups ]);
-			if (manual.length) buckets.push([ _('Manual nodes'), manual ]);
+			if (manual.length) buckets.push([ _('Custom nodes'), manual ]);
 			for (const [ prov, list ] of providers.entries())
 				buckets.push([ prov, list ]);
 			if (builtins.length) buckets.push([ _('Built-in'), builtins ]);
