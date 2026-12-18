@@ -399,23 +399,17 @@ msgstr "中国大陆 IP 列表缺少 IPv4 或 IPv6 网段。"
 msgid "Could not write cn.nft."
 msgstr "无法写入 cn.nft。"
 
-msgid "Proxy nodes"
-msgstr "代理节点"
+msgid "Custom nodes"
+msgstr "自建节点"
+
+msgid "Used in list order with automatic failover (drag to reorder); falls back to subscription auto if all fail."
+msgstr "按顺序优先使用与故障转移（可拖动排序），无可用节点时自动切至订阅优选。"
 
 msgid "Subscriptions"
 msgstr "订阅管理"
 
-msgid "Enabled: %d node(s), %d subscription(s)"
-msgstr "已启用：%d 个节点、%d 个订阅"
-
-msgid "Total %d node(s) · %d subscription(s)"
-msgstr "共 %d 个节点 · %d 个订阅"
-
-msgid "No enabled sources"
-msgstr "无已启用来源"
-
-msgid "Enable at least one proxy node or subscription. Total %d node(s) · %d subscription(s)"
-msgstr "请至少启用一个代理节点或订阅。共 %d 个节点 · %d 个订阅"
+msgid "Managed natively by Mihomo proxy-providers; fetched on start and updated on schedule."
+msgstr "由 Mihomo 原生 proxy-providers 管理，启动时自动拉取并按间隔更新。"
 
 msgid "Import share links"
 msgstr "导入分享链接"

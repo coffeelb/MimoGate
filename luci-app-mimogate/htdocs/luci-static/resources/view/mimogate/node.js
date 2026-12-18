@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 'use strict';
-'require dom';
 'require form';
 'require rpc';
 'require uci';
@@ -15,20 +14,6 @@ const checkNodes = rpc.declare({
 	params: [ 'payload' ],
 	reject: true
 });
-
-const NODE_CSS = `
-.mimogate-node-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 6px 0 10px; }
-.mimogate-node-meta { font-size: 12px; color: #6b7280; }
-.mimogate-pill { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; }
-.mimogate-pill.active { color: #15803d; background: rgba(22, 163, 74, .14); }
-.mimogate-pill.muted { color: #6b7280; background: rgba(107, 114, 128, .12); }
-.mimogate-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; }
-.mimogate-dot.success { background: #16a34a; }
-.mimogate-dot.muted { background: #9ca3af; }
-html[data-darkmode="true"] .mimogate-node-meta { color: #9ca3af; }
-html[data-darkmode="true"] .mimogate-pill.active { color: #4ade80; background: rgba(74, 222, 128, .18); }
-html[data-darkmode="true"] .mimogate-pill.muted { color: #9ca3af; background: rgba(156, 163, 175, .16); }
-`;
 
 const PROTO_LABELS = {
 	hysteria2: 'Hysteria2',
@@ -369,33 +354,6 @@ return view.extend({
 
 	render() {
 		const m = new form.Map('mimogate');
-		const summaryEl = E('div', { 'class': 'mimogate-node-summary' });
-
-		const refreshSummaryUI = () => {
-			const nodes = uci.sections('mimogate', 'node');
-			const subs = uci.sections('mimogate', 'subscription');
-			const enNodes = nodes.filter(s => s.enabled !== '0').length;
-			const enSubs = subs.filter(s => s.enabled !== '0').length;
-			if (enNodes + enSubs > 0) {
-				dom.content(summaryEl, [
-					E('span', { 'class': 'mimogate-pill active' }, [
-						E('span', { 'class': 'mimogate-dot success' }),
-						_('Enabled: %d node(s), %d subscription(s)').format(enNodes, enSubs)
-					]),
-					E('span', { 'class': 'mimogate-node-meta' },
-						_('Total %d node(s) · %d subscription(s)').format(nodes.length, subs.length))
-				]);
-			} else {
-				dom.content(summaryEl, [
-					E('span', { 'class': 'mimogate-pill muted' }, [
-						E('span', { 'class': 'mimogate-dot muted' }),
-						_('No enabled sources')
-					]),
-					E('span', { 'class': 'mimogate-node-meta' },
-						_('Enable at least one proxy node or subscription. Total %d node(s) · %d subscription(s)').format(nodes.length, subs.length))
-				]);
-			}
-		};
 
 		const uniqueLabel = (base, usedSet) => {
 			let candidate = String(base || '').trim() || 'Node';
@@ -470,8 +428,9 @@ return view.extend({
 			}
 		}, _('Import share links'));
 
-		// Section 1: Manual proxy nodes
-		const s = m.section(form.GridSection, 'node', _('Proxy nodes'));
+		// Section 1: Custom proxy nodes
+		const s = m.section(form.GridSection, 'node', _('Custom nodes'),
+			_('Used in list order with automatic failover (drag to reorder); falls back to subscription auto if all fail.'));
 		s.anonymous = true;
 		s.addremove = true;
 		s.sortable = true;
@@ -485,22 +444,9 @@ return view.extend({
 		const origRenderContents = s.renderContents;
 		s.renderContents = function(cfgsections, nodes) {
 			const sectionEl = origRenderContents.call(this, cfgsections, nodes);
-			if (!sectionEl.querySelector('.mimogate-node-style'))
-				sectionEl.insertBefore(E('style', { 'class': 'mimogate-node-style' }, [ NODE_CSS ]), sectionEl.firstChild);
-			const tableEl = sectionEl.querySelector('.cbi-section-table');
-			tableEl ? sectionEl.insertBefore(summaryEl, tableEl) : sectionEl.appendChild(summaryEl);
 			importBtn.disabled = !!this.map?.readonly;
 			sectionEl.querySelector('.cbi-section-create')?.append(' ', importBtn);
-			refreshSummaryUI();
 			return sectionEl;
-		};
-
-		const origRemoveNode = s.handleRemove;
-		s.handleRemove = function(section_id, ev) {
-			return Promise.resolve(origRemoveNode.call(this, section_id, ev)).then(res => {
-				refreshSummaryUI();
-				return res;
-			});
 		};
 
 		const addOpt = (sec, cls, name, title, desc, cfg) => {
@@ -771,7 +717,8 @@ return view.extend({
 		};
 
 		// Section 2: Subscriptions (proxy-providers)
-		const sub = m.section(form.GridSection, 'subscription', _('Subscriptions'));
+		const sub = m.section(form.GridSection, 'subscription', _('Subscriptions'),
+			_('Managed natively by Mihomo proxy-providers; fetched on start and updated on schedule.'));
 		sub.anonymous = true;
 		sub.addremove = true;
 		sub.sortable = true;
@@ -780,14 +727,6 @@ return view.extend({
 		sub.modaltitle = (section_id) => {
 			const nm = uci.get('mimogate', section_id, 'name');
 			return nm ? _('Edit subscription: %s').format(nm) : _('Subscription configuration');
-		};
-
-		const origRemoveSub = sub.handleRemove;
-		sub.handleRemove = function(section_id, ev) {
-			return Promise.resolve(origRemoveSub.call(this, section_id, ev)).then(res => {
-				refreshSummaryUI();
-				return res;
-			});
 		};
 
 		addOpt(sub, form.Flag, 'enabled', _('Enabled'), null, {
