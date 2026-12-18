@@ -303,9 +303,19 @@ service_stopped() {
 }
 
 reload_service() {
-	[ ! -s "$RUNTIME_CONFIG" ] || log 'Reloading service...'
-	stop
-	start
+	local enabled was_running=0
+	[ -s "$RUNTIME_CONFIG" ] && was_running=1
+	config_load mimogate
+	config_get_bool enabled config enabled 0
+	if [ "$enabled" = 1 ]; then
+		[ "$was_running" = 1 ] && log 'Reloading service...'
+		stop
+		start
+	else
+		stop
+		start
+		[ "$was_running" = 1 ] && log 'Service stopped.'
+	fi
 }
 
 service_triggers() {
