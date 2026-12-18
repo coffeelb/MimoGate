@@ -1004,7 +1004,6 @@ function cmdPrepare(src, dst, opts) {
 			'tun:',
 			'  enable: true',
 			'  device: ' + tunDev,
-			'  stack: system',
 			'  gso: true',
 			'  gso-max-size: 65536',
 			'  auto-route: false',

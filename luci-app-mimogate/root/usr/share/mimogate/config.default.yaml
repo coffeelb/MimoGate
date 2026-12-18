@@ -1,5 +1,7 @@
 mode: rule
 ipv6: true
+find-process-mode: off
+tcp-concurrent: true
 
 dns:
   enable: true
