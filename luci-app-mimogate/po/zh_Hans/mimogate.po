@@ -378,27 +378,6 @@ msgstr "无效的代理节点配置。"
 msgid "Invalid subscription definition."
 msgstr "无效的订阅配置。"
 
-msgid "No valid proxy ports configured."
-msgstr "未配置有效的代理端口。"
-
-msgid "No valid LAN listen interface found."
-msgstr "未找到有效的 LAN 监听接口。"
-
-msgid "Could not write nftables rules."
-msgstr "无法写入 nftables 规则。"
-
-msgid "Could not read mainland China address list."
-msgstr "无法读取中国大陆 IP 列表。"
-
-msgid "Invalid CIDR entry in mainland China address list."
-msgstr "中国大陆 IP 列表中包含无效的 CIDR 条目。"
-
-msgid "Mainland China address list is missing IPv4 or IPv6 ranges."
-msgstr "中国大陆 IP 列表缺少 IPv4 或 IPv6 网段。"
-
-msgid "Could not write cn.nft."
-msgstr "无法写入 cn.nft。"
-
 msgid "Custom nodes"
 msgstr "自建节点"
 

@@ -25,7 +25,7 @@ It pairs **clean multi-node & subscription management** with **non-intrusive raw
 
 - **Dedicated nftables Transparent Proxy & One-Click TProxy / TUN Switching**
   - Switch directly between **TProxy** (default, TCP + UDP on port `7893`) and **TUN** (`mimogate0`, `system` stack) in **Proxy settings**, managing its own `table inet mimogate` firewall rules and policy routing without relying on Mihomo's `auto-route` / `auto-redirect`.
-  - **Conntrack Hot-Path Caching (`ct mark`)**: Caches direct/proxy decisions per connection on the first packet (`0x02000000` / `0x04000000`) so subsequent packets skip CIDR set and port lookups for lower CPU overhead.
+  - **TProxy TCP Socket Fast-Path & Lean nftables Hot-Path**: Established TProxy TCP flows match `socket transparent 1 socket wildcard 0` (`kmod-nft-socket`) early in `prerouting` to bypass ACL, port, private-range, and China IP lookups without consuming conntrack mark bits.
   - **Kernel-Level Mainland China IP Bypass**: Ships with a bundled mainland China IPv4/IPv6 CIDR dataset (`cn.nft`) that bypasses Mihomo directly in nftables to significantly reduce core load. Supports one-click online updates in LuCI, validated with `nft -c` before caching.
   - **Selective Port & Range Interception**: Only intercepts common ports by default (`53, 80, 443, 853, 3478, 3479, 5222, 5349, 8443, 19302, 19305`) while bypassing all other ports, keeping bulk traffic away from the proxy core. Supports single ports and port ranges (e.g. `1-65535`) in LuCI Proxy settings. When `dns.enhanced-mode: fake-ip` is configured in `config.yaml`, MimoGate automatically detects the fake-ip IPv4/IPv6 ranges and routes them to the proxy regardless of port.
   - **Smart Local & Forwarded Traffic Bypass**: Automatically bypasses private/reserved addresses, DHCP, and inbound port forwards (DNAT). Intercepts router-originated traffic using the same port list (and fake-ip range matching) while exempting DHCPv4/DHCPv6 and NTP (UDP 123), and allowing bypass via packet mark `0x20000000` (e.g., for router-based VPN clients like WireGuard).
@@ -37,7 +37,7 @@ It pairs **clean multi-node & subscription management** with **non-intrusive raw
   - For bypassed LAN devices, automatically DNATs their router-bound IPv4 DNS queries (port 53) to a direct DNS server (`223.5.5.5` by default; customizable via UCI `mimogate.config.direct_dns`) and rejects router-bound IPv6 DNS queries so dual-stack clients immediately fall back to direct IPv4 DNS without hitting Mihomo DNS (note: local `.lan` hostnames are not resolved by `dnsmasq` for bypassed devices).
 
 - **Synchronous Lifecycle, Auto fw4 Check & procd Supervision**
-  - Synchronously validates YAML, verifies `firewall4` include rules (auto-reloading `firewall` if missing), prepares TUN/TProxy policy routing, loads `table inet mimogate`, and updates `dnsmasq` forwarding (skipping redundant `dnsmasq` restarts when unchanged, with automatic rollback on failure) before launching `mihomo` directly under `procd` (with automatic `GOMEMLIMIT` tuning on routers with ≤ 512 MiB RAM and 128 KiB rolling log trimming).
+  - Synchronously validates YAML, verifies `firewall4` include rules (auto-reloading `firewall` if missing), prepares TUN/TProxy policy routing, loads `table inet mimogate`, and updates `dnsmasq` forwarding (skipping redundant `dnsmasq` restarts when unchanged, with automatic rollback on failure) before raising kernel socket buffers (`rmem_max` / `wmem_max` ≥ 7.5 MB) and launching `mihomo` directly under `procd` (with 128 KiB rolling log trimming).
 
 - **Integrated Zashboard Web UI & Live Log Level Control**
   - One-click toggle in Proxy settings for the Mihomo External Controller API and [Zashboard](https://github.com/Zephyruso/zashboard) dashboard (disabled by default; automatically downloads the latest release assets on first use), with customizable port, secret (with reveal/hide toggle), and a quick-launch button.
@@ -53,7 +53,7 @@ It pairs **clean multi-node & subscription management** with **non-intrusive raw
 
 ```text
 .
-├── luci-app-mimogate/   # MimoGate LuCI app (depends on luci-base, luci-app-firewall, mihomo, kmod-tun, kmod-nft-tproxy, firewall4, ca-bundle, ucode-mod-socket)
+├── luci-app-mimogate/   # MimoGate LuCI app (depends on luci-base, luci-app-firewall, mihomo, kmod-tun, kmod-nft-tproxy, kmod-nft-socket, firewall4, ca-bundle, ucode-mod-socket)
 └── mihomo-meta/         # OpenWrt package for Mihomo core (MetaCubeX/mihomo, built with with_gvisor)
 ```
 
@@ -100,7 +100,7 @@ make package/mimogate/luci-app-mimogate/compile V=s
 ## Technical Notes & Reserved Values
 
 - **Configuration Limits**: The web editor supports single-document YAML files up to `48 KiB`. Top-level `proxies`, `proxy-providers`, `tproxy-port`, `tun`, `log-level`, `external-controller*`, `external-ui*`, `secret`, and `routing-mark` are managed by MimoGate and rejected in `config.yaml`.
-- **Reserved System Values**: MimoGate uses route table and policy routing priority `10900`, packet mark bits `0x40000000` (TUN/TProxy) and `0x20000000` (Core), conntrack mark bits `0x02000000` (Direct) and `0x04000000` (Proxy) — all disjoint from SingGate for safe coexistence — and `firewall4`'s automatic includes. Please avoid conflicts with other custom firewall scripts.
+- **Reserved System Values**: MimoGate uses route table and policy routing priority `10900`, packet mark bits `0x40000000` (TUN/TProxy) and `0x20000000` (Core) — all disjoint from SingGate for safe coexistence — and `firewall4`'s automatic includes. Please avoid conflicts with other custom firewall scripts.
 - **Key Paths**:
   - Config files (preserved across `sysupgrade`): `/etc/config/mimogate`, `/etc/mimogate/config.yaml`
   - Mainland China IP cache: `/etc/mimogate/cn.nft` (bundled snapshot at `/usr/share/mimogate/cn.nft`)

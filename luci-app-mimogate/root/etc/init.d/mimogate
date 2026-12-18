@@ -19,8 +19,6 @@ TUN_DEVICE=mimogate0
 ROUTE_TABLE=10900
 TUN_MARK=0x40000000
 CORE_MARK=0x20000000
-CT_DIRECT_MARK=0x02000000
-CT_PROXY_MARK=0x04000000
 CN_CACHE="$WORKDIR/cn.nft"
 CN_DEFAULT=/usr/share/mimogate/cn.nft
 CN_URL=https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geoip/cn.list
@@ -180,7 +178,6 @@ start_service() {
 
 	local routing family families="-4"
 	routing="$(TUN_DEVICE="$TUN_DEVICE" TUN_MARK="$TUN_MARK" CORE_MARK="$CORE_MARK" \
-		CT_DIRECT_MARK="$CT_DIRECT_MARK" CT_PROXY_MARK="$CT_PROXY_MARK" \
 		ucode "$CONFIG_HELPER" firewall "$RUNTIME_CONFIG" "$RUN_DIR/mimogate.nft" 2>>"$LOG_FILE")" || {
 		rm -f "$RUNTIME_CONFIG" "$RUN_DIR/mimogate.nft"
 		fail_start 'Failed to generate firewall rules.'
@@ -248,16 +245,17 @@ start_service() {
 	clear_mihomo_log
 	rm -f "$API_SOCKET"
 
-	local mem_mb gomem
-	mem_mb="$(awk '/^MemTotal:/ {printf "%d", $2/1024; exit}' /proc/meminfo 2>/dev/null)"
+	local key cur target=7500000
+	for key in rmem_max wmem_max; do
+		cur="$(cat "/proc/sys/net/core/$key" 2>/dev/null)"
+		if [ -n "$cur" ] && [ "$cur" -lt "$target" ] 2>/dev/null; then
+			printf '%s\n' "$target" > "/proc/sys/net/core/$key" 2>/dev/null || true
+		fi
+	done
+
 	procd_open_instance main
 	# Set up TUN IPv6 even if WAN IPv6 is still coming up.
 	procd_set_param env SKIP_SYSTEM_IPV6_CHECK=1
-	if [ "${mem_mb:-0}" -gt 0 ] && [ "$mem_mb" -le 512 ]; then
-		gomem=$((mem_mb <= 256 ? (mem_mb * 45 / 100) : 192))
-		[ "$gomem" -lt 48 ] && gomem=48
-		procd_append_param env "GOMEMLIMIT=${gomem}MiB"
-	fi
 	procd_set_param command /bin/sh -c 'log="$1"; shift; exec >> "$log" 2>&1; exec "$@"' \
 		mimogate "$CORE_LOG_FILE" "$CORE" -d "$WORKDIR" -f "$RUNTIME_CONFIG"
 	procd_set_param respawn
