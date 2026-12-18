@@ -15,6 +15,8 @@ const POLL_INTERVAL = 5;
 
 const getStatus = rpc.declare({ object: 'mimogate', method: 'status', reject: true });
 const getVersion = rpc.declare({ object: 'mimogate', method: 'version', reject: true });
+const getProxies = rpc.declare({ object: 'mimogate', method: 'proxies', reject: true });
+const selectProxy = rpc.declare({ object: 'mimogate', method: 'select_proxy', params: [ 'group', 'name' ], reject: true });
 const getHostHints = rpc.declare({ object: 'luci-rpc', method: 'getHostHints', expect: { '': {} } });
 const getNetworkDevices = rpc.declare({ object: 'luci-rpc', method: 'getNetworkDevices', expect: { '': {} } });
 const dumpInterfaces = rpc.declare({ object: 'network.interface', method: 'dump', expect: { interface: [] } });
@@ -34,6 +36,7 @@ html[data-darkmode="true"] .mimogate-text.muted { color: #9ca3af; }
 .mimogate-text.success { color: #16a34a; }
 .mimogate-text.danger { color: #dc2626; }
 .mimogate-text.muted { color: #6b7280; }
+.mimogate-outbound-row { display: flex; align-items: center; gap: .5em; flex-wrap: wrap; }
 `;
 
 function formatMtime(epoch) {
@@ -108,6 +111,27 @@ function filterRouterHosts(hosts, devices) {
 	}));
 }
 
+const BUILTIN_PROXIES = new Set([ 'DIRECT', 'REJECT', 'REJECT-DROP', 'PASS', 'COMPATIBLE' ]);
+const GROUP_TYPES = new Set([ 'Selector', 'URLTest', 'Fallback', 'LoadBalance', 'Relay' ]);
+const PROTO_LABELS = {
+	vless: 'VLESS', vmess: 'VMess', trojan: 'Trojan', shadowsocks: 'Shadowsocks',
+	ss: 'Shadowsocks', ssr: 'ShadowsocksR', hysteria2: 'Hysteria2', hysteria: 'Hysteria',
+	tuic: 'TUIC', anytls: 'AnyTLS', socks5: 'SOCKS5', http: 'HTTP', wireguard: 'WireGuard'
+};
+
+function formatProto(t) {
+	const s = String(t || '').trim();
+	return PROTO_LABELS[s.toLowerCase()] || s;
+}
+
+function formatItemLabel(item) {
+	if (item.now)
+		return '%s (→ %s)'.format(item.name, item.now);
+	if (item.type && !BUILTIN_PROXIES.has(String(item.name || '').toUpperCase()))
+		return '%s [%s]'.format(item.name, formatProto(item.type));
+	return item.name;
+}
+
 return view.extend({
 	load() {
 		return Promise.all([
@@ -116,20 +140,28 @@ return view.extend({
 			uci.load('mimogate'),
 			L.resolveDefault(getHostHints(), {}),
 			L.resolveDefault(getNetworkDevices(), {}),
-			L.resolveDefault(dumpInterfaces(), [])
+			L.resolveDefault(dumpInterfaces(), []),
+			L.resolveDefault(getProxies(), null)
 		]);
 	},
 
-	render([ statusRes, verRes, , rawHosts, devices, ifaces ]) {
+	render([ statusRes, verRes, , rawHosts, devices, ifaces, proxiesRes ]) {
 		const hosts = filterRouterHosts(rawHosts, devices);
 		const barStateEl = E('div', { 'class': 'v' }, '—');
+		const barOutEl = E('div', { 'class': 'v' }, E('span', { 'class': 'mimogate-text muted' }, '—'));
 		const barPanelEl = E('div', { 'class': 'v' }, '—');
-		const barCnEl = E('div', { 'class': 'v' }, '—');
 		const barVerEl = E('div', { 'class': 'v' }, verRes?.ok ? shortVersion(verRes.version) : _('Unknown'));
 		let cnStateText = '—';
 		let cnStateEl = null;
 		let cnUpdateBtn = null;
 		let cnUpdating = false;
+		let serviceRunning = !!(statusRes?.ok && statusRes.running);
+		let proxyGroups = (serviceRunning && proxiesRes?.ok && Array.isArray(proxiesRes.groups)) ? proxiesRes.groups : [];
+		let selectedGroup = proxyGroups[0]?.name || '';
+		let outboundBusy = false;
+		let groupSelectEl = null;
+		let nodeSelectEl = null;
+
 		const setCnState = text => {
 			cnStateText = text;
 			if (cnStateEl)
@@ -141,17 +173,112 @@ return view.extend({
 			valEl
 		]);
 
+		const getActiveGroup = () => {
+			if (!proxyGroups.length)
+				return null;
+			const found = proxyGroups.find(g => g.name === selectedGroup);
+			if (found)
+				return found;
+			selectedGroup = proxyGroups[0].name;
+			return proxyGroups[0];
+		};
+
+		const buildNodeOptions = (items) => {
+			const groups = [];
+			const manual = [];
+			const providers = new Map();
+			const builtins = [];
+			for (const it of items || []) {
+				if (GROUP_TYPES.has(it.type) || it.now)
+					groups.push(it);
+				else if (BUILTIN_PROXIES.has(String(it.name || '').toUpperCase()))
+					builtins.push(it);
+				else if (it.provider) {
+					if (!providers.has(it.provider))
+						providers.set(it.provider, []);
+					providers.get(it.provider).push(it);
+				} else {
+					manual.push(it);
+				}
+			}
+			const buckets = [];
+			if (groups.length) buckets.push([ _('Auto / Groups'), groups ]);
+			if (manual.length) buckets.push([ _('Manual nodes'), manual ]);
+			for (const [ prov, list ] of providers.entries())
+				buckets.push([ prov, list ]);
+			if (builtins.length) buckets.push([ _('Built-in'), builtins ]);
+
+			const makeOpt = it => E('option', { 'value': it.name }, formatItemLabel(it));
+			if (buckets.length <= 1)
+				return (buckets[0]?.[1] || []).map(makeOpt);
+			return buckets.map(([ label, list ]) => E('optgroup', { 'label': label }, list.map(makeOpt)));
+		};
+
+		const renderOutbound = () => {
+			const grp = serviceRunning ? getActiveGroup() : null;
+			if (!grp || !grp.now) {
+				dom.content(barOutEl, E('span', { 'class': 'mimogate-text muted' }, '—'));
+			} else {
+				const label = grp.effective ? '%s → %s'.format(grp.now, grp.effective) : grp.now;
+				dom.content(barOutEl, label);
+			}
+
+			if (!nodeSelectEl)
+				return;
+
+			const disabled = !serviceRunning || !grp || outboundBusy;
+			if (groupSelectEl) {
+				groupSelectEl.style.display = (serviceRunning && proxyGroups.length > 1) ? '' : 'none';
+				groupSelectEl.disabled = disabled;
+				if (document.activeElement !== groupSelectEl) {
+					dom.content(groupSelectEl, proxyGroups.map(g => E('option', { 'value': g.name }, g.name)));
+					if (grp)
+						groupSelectEl.value = grp.name;
+				}
+			}
+
+			nodeSelectEl.disabled = disabled;
+			if (document.activeElement !== nodeSelectEl) {
+				if (!serviceRunning) {
+					dom.content(nodeSelectEl, E('option', { 'value': '' }, _('Service is not running')));
+				} else if (!grp || !grp.items?.length) {
+					dom.content(nodeSelectEl, E('option', { 'value': '' }, _('No selectable outbound')));
+				} else {
+					dom.content(nodeSelectEl, buildNodeOptions(grp.items));
+					nodeSelectEl.value = grp.now || '';
+				}
+			}
+		};
+
+		const syncProxies = () => {
+			if (!serviceRunning) {
+				proxyGroups = [];
+				renderOutbound();
+				return Promise.resolve();
+			}
+			return L.resolveDefault(getProxies(), null).then(res => {
+				if (res?.ok && Array.isArray(res.groups))
+					proxyGroups = res.groups;
+				else if (!serviceRunning)
+					proxyGroups = [];
+				renderOutbound();
+			});
+		};
+
 		const renderStatus = (st) => {
 			if (st == null) {
+				serviceRunning = false;
 				dom.content(barStateEl, [
 					E('span', { 'class': 'mimogate-dot muted' }),
 					E('span', { 'class': 'mimogate-text muted' }, _('Unknown'))
 				]);
 				dom.content(barPanelEl, '—');
-				dom.content(barCnEl, '—');
 				setCnState('—');
+				proxyGroups = [];
+				renderOutbound();
 				return;
 			}
+			serviceRunning = !!st.running;
 			const cls = st.running ? 'success' : 'danger';
 			const text = st.running ? _('Running') : _('Stopped');
 			dom.content(barStateEl, [
@@ -165,13 +292,60 @@ return view.extend({
 			const bundledLabel = st.cn_bundled_date
 				? '%s · %s'.format(_('Bundled'), st.cn_bundled_date)
 				: _('Bundled snapshot');
-			dom.content(barCnEl, cnTime ? '%s · %s'.format(_('Cached'), cnTime.slice(5)) : bundledLabel);
 			setCnState(cnTime ? '%s · %s'.format(_('Cached'), cnTime) : bundledLabel);
+			if (!serviceRunning) {
+				proxyGroups = [];
+				renderOutbound();
+			}
 		};
 
-		const syncStatus = () => L.resolveDefault(getStatus(), null).then(st => renderStatus(st?.ok ? st : null));
+		const syncStatus = () => L.resolveDefault(getStatus(), null).then(st => {
+			renderStatus(st?.ok ? st : null);
+			if (st?.ok && st.running && !outboundBusy)
+				return syncProxies();
+		});
 
 		renderStatus(statusRes?.ok ? statusRes : null);
+		renderOutbound();
+
+		const createOutboundWidget = () => {
+			groupSelectEl = E('select', {
+				'class': 'cbi-input-select',
+				'style': 'display:none',
+				'change': () => {
+					selectedGroup = groupSelectEl.value;
+					renderOutbound();
+				}
+			});
+			nodeSelectEl = E('select', {
+				'class': 'cbi-input-select',
+				'change': async () => {
+					const grp = getActiveGroup();
+					const chosen = nodeSelectEl.value;
+					if (!grp || !chosen || chosen === grp.now)
+						return;
+					outboundBusy = true;
+					renderOutbound();
+					try {
+						const res = await selectProxy(grp.name, chosen);
+						if (!res?.ok)
+							throw new Error(rpcError(res, _('Unable to switch outbound node.')));
+						await syncProxies();
+					}
+					catch (e) {
+						nodeSelectEl.blur();
+						ui.addNotification(null, E('p', e.message), 'danger')
+							.scrollIntoView({ block: 'nearest' });
+					}
+					finally {
+						outboundBusy = false;
+						renderOutbound();
+					}
+				}
+			});
+			renderOutbound();
+			return E('div', { 'class': 'mimogate-outbound-row' }, [ groupSelectEl, nodeSelectEl ]);
+		};
 
 		const createUpdateCnWidget = () => {
 			cnUpdateBtn = E('button', {
@@ -211,8 +385,8 @@ return view.extend({
 			E('div', { 'class': 'cbi-section-node' }, [
 				E('div', { 'class': 'mimogate-status-bar' }, [
 					statusItem(_('Running status'), barStateEl),
+					statusItem(_('Current outbound'), barOutEl),
 					statusItem(_('Panel'), barPanelEl),
-					statusItem(_('Mainland China IP'), barCnEl),
 					statusItem(_('Mihomo version'), barVerEl)
 				])
 			])
@@ -229,6 +403,10 @@ return view.extend({
 		o = s.taboption('general', form.Flag, 'enabled', _('Proxy switch'),
 			_('Enable MimoGate and start on boot.'));
 		o.rmempty = false;
+
+		o = s.taboption('general', form.DummyValue, '_outbound', _('Current outbound'),
+			_('Switch the active outbound node immediately without restarting Mihomo. Stays in sync with Dashboard.'));
+		o.cfgvalue = createOutboundWidget;
 
 		o = s.taboption('general', form.ListValue, 'inbound_mode', _('Inbound mode'),
 			_('Select transparent proxy inbound mode.'));

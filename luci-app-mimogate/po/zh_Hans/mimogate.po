@@ -698,3 +698,55 @@ msgstr "缺少 AnyTLS 密码。"
 
 msgid "Unsupported link scheme: %s"
 msgstr "不支持的链接协议：%s"
+
+msgid "Current outbound"
+msgstr "当前出站"
+
+msgid "Switch the active outbound node immediately without restarting Mihomo. Stays in sync with Dashboard."
+msgstr "立即切换当前出站节点，无需重启 Mihomo，并与控制面板实时同步。"
+
+msgid "Auto / Groups"
+msgstr "自动 / 策略组"
+
+msgid "Manual nodes"
+msgstr "手动节点"
+
+msgid "Built-in"
+msgstr "内置"
+
+msgid "Service is not running"
+msgstr "服务未运行"
+
+msgid "No selectable outbound"
+msgstr "无可选出站"
+
+msgid "Unable to switch outbound node."
+msgstr "无法切换出站节点。"
+
+msgid "Could not query Mihomo proxies."
+msgstr "无法查询 Mihomo 节点列表。"
+
+msgid "Could not switch proxy node."
+msgstr "无法切换代理节点。"
+
+msgid "Proxy group and node name are required."
+msgstr "需要指定策略组和节点名称。"
+
+msgid "Could not connect to Mihomo control socket."
+msgstr "无法连接到 Mihomo 控制套接字。"
+
+msgid "Failed to send request to Mihomo API."
+msgstr "向 Mihomo API 发送请求失败。"
+
+msgid "Timed out waiting for Mihomo API response."
+msgstr "等待 Mihomo API 响应超时。"
+
+msgid "Invalid response from Mihomo API."
+msgstr "Mihomo API 返回无效响应。"
+
+msgid "Invalid JSON from Mihomo API."
+msgstr "Mihomo API 返回无效 JSON。"
+
+msgid "Invalid proxies payload from Mihomo API."
+msgstr "Mihomo API 返回无效的节点数据。"
+

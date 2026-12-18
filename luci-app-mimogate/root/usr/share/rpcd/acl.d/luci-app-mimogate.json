@@ -3,7 +3,7 @@
     "description": "Manage the MimoGate service and its YAML configuration",
     "read": {
       "ubus": {
-        "mimogate": [ "status", "version", "read_config", "connection_check" ],
+        "mimogate": [ "status", "version", "read_config", "connection_check", "proxies" ],
         "luci-rpc": [ "getHostHints", "getNetworkDevices" ],
         "network.interface": [ "dump" ]
       },
@@ -11,7 +11,7 @@
     },
     "write": {
       "ubus": {
-        "mimogate": [ "service_action", "check_config", "save_config", "check_nodes", "set_log_level", "update_cn" ]
+        "mimogate": [ "service_action", "check_config", "save_config", "check_nodes", "set_log_level", "update_cn", "select_proxy" ]
       },
       "uci": [ "mimogate" ]
     }

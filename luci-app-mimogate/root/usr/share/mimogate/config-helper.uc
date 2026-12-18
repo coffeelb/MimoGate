@@ -922,7 +922,7 @@ function cmdPrepare(src, dst, opts) {
 				fail('TProxy and TUN settings are managed on the Proxy settings page. Remove tproxy-port and tun from the YAML configuration.');
 			if (match(line, /^log-level:([ \t]|$)/))
 				fail('Log settings are managed on the Status & logs page. Remove log-level from the YAML configuration.');
-			if (match(line, /^(external-controller(-tls)?|external-ui(-url)?|secret):([ \t]|$)/))
+			if (match(line, /^(external-controller(-[a-z-]+)?|external-ui(-url)?|secret):([ \t]|$)/))
 				fail('Dashboard settings are managed on the Proxy settings page. Remove external-controller, external-ui, and secret from the YAML configuration.');
 			if (match(line, /^routing-mark:([ \t]|$)/))
 				fail('routing-mark is managed automatically by MimoGate. Remove it from the YAML configuration.');
@@ -966,6 +966,7 @@ function cmdPrepare(src, dst, opts) {
 		fail('Use a single YAML document.');
 
 	const tunDev = getenv('TUN_DEVICE') || 'mimogate0';
+	const apiSock = getenv('API_SOCKET') || '/var/run/mimogate/api.sock';
 	const coreMark = int(getenv('CORE_MARK') || '536870912');
 	const panelEnabled = (getenv('PANEL_ENABLED') ?? cfgOpt('panel_enabled', '0')) == '1';
 	const rawPort = int(getenv('PANEL_PORT') ?? cfgOpt('panel_port', '9090'));
@@ -984,6 +985,8 @@ function cmdPrepare(src, dst, opts) {
 			'  store-selected: true'
 		);
 	}
+
+	push(out, 'external-controller-unix: ' + sprintf('%J', apiSock));
 
 	if (panelEnabled) {
 		push(out,

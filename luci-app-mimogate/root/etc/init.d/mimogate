@@ -11,6 +11,7 @@ CONFIG="$WORKDIR/config.yaml"
 CONFIG_HELPER=/usr/share/mimogate/config-helper.uc
 RUN_DIR=/var/run/mimogate
 RUNTIME_CONFIG="$RUN_DIR/mimogate.yaml"
+API_SOCKET="$RUN_DIR/api.sock"
 LOG_DIR=/var/log/mimogate
 LOG_FILE="$LOG_DIR/mimogate.log"
 CORE_LOG_FILE="$LOG_DIR/mihomo.log"
@@ -95,7 +96,7 @@ cleanup_tun() {
 }
 
 rollback_start() {
-	rm -f "$RUNTIME_CONFIG" "$RUN_DIR/mimogate.nft" "$RUN_DIR/mimogate.dnsmasq.tmp"
+	rm -f "$RUNTIME_CONFIG" "$API_SOCKET" "$RUN_DIR/mimogate.nft" "$RUN_DIR/mimogate.dnsmasq.tmp"
 	clear_routing
 	[ "${PROXY_MODE:-}" != tun ] || cleanup_tun
 	fail_start "$1"
@@ -163,7 +164,7 @@ start_service() {
 	fi
 
 	local check_out
-	if ! TUN_DEVICE="$TUN_DEVICE" CORE_MARK="$((CORE_MARK))" \
+	if ! TUN_DEVICE="$TUN_DEVICE" API_SOCKET="$API_SOCKET" CORE_MARK="$((CORE_MARK))" \
 		ucode "$CONFIG_HELPER" prepare "$src_config" "$RUNTIME_CONFIG" 2>>"$LOG_FILE" ||
 		! chmod 0600 "$RUNTIME_CONFIG"; then
 		rm -f "$RUNTIME_CONFIG"
@@ -245,6 +246,7 @@ start_service() {
 	fi
 
 	clear_mihomo_log
+	rm -f "$API_SOCKET"
 
 	local mem_mb gomem
 	mem_mb="$(awk '/^MemTotal:/ {printf "%d", $2/1024; exit}' /proc/meminfo 2>/dev/null)"
@@ -282,7 +284,7 @@ start_service() {
 }
 
 stop_service() {
-	rm -f "$RUNTIME_CONFIG" "$RUN_DIR/mimogate.nft" "$RUN_DIR/mimogate.dnsmasq.tmp"
+	rm -f "$RUNTIME_CONFIG" "$API_SOCKET" "$RUN_DIR/mimogate.nft" "$RUN_DIR/mimogate.dnsmasq.tmp"
 	clear_routing
 	case "${action:-}" in
 		restart|reload) ;;

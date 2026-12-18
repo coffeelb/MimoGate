@@ -14,7 +14,7 @@ It pairs **clean multi-node & subscription management** with **non-intrusive raw
 - **Multi-Node & Native Subscription Management**
   - Manage multiple manual **Proxy nodes** (`Hysteria2`, `VLESS` with Reality/WS/gRPC/HTTPUpgrade, `Trojan`, `Shadowsocks`, `TUIC`, `AnyTLS`, `SOCKS5`, `HTTP`, and **Raw Proxy YAML / JSON** for WireGuard, `dialer-proxy`, etc.) with per-node enable/disable switches and a client-side **batch share-link importer** (`vless://`, `hy2://`, `hysteria2://`, `trojan://`, `ss://`, `tuic://`, `anytls://`, `socks://`, `socks5://`).
   - Manage **Subscriptions** compiled into native Mihomo `proxy-providers:` with built-in lazy `health-check`, customizable update intervals, regex include/exclude filters, and optional **Pull via** (`DIRECT` or any enabled manual node).
-  - **Zero-Friction Default Groups & Optional Custom `proxy-groups:`**: When `config.yaml` omits `proxy-groups:`, MimoGate automatically synthesizes `main-out` (`select`, plus an `auto` `url-test` group with `lazy: true` when multiple nodes or any subscription are enabled) and enables `profile.store-selected: true`. Power users who define custom `proxy-groups:` in `config.yaml` keep full control, validated via `mihomo -t`.
+  - **Zero-Friction Default Groups & Live Outbound Switcher**: When `config.yaml` omits `proxy-groups:`, MimoGate automatically synthesizes `main-out` (`select`, plus an `auto` `url-test` group with `lazy: true` when multiple nodes or any subscription are enabled) and enables `profile.store-selected: true`. Switch active nodes directly on **Proxy settings** over a root-only Unix control socket (`/var/run/mimogate/api.sock`) with zero service restart, staying bi-directionally synchronized with Zashboard. Power users who define custom `proxy-groups:` in `config.yaml` keep full control, validated via `mihomo -t`.
 
 - **Minimal & Non-Intrusive Raw YAML**
   - Preserves your saved `/etc/mimogate/config.yaml` intact (or falls back to the built-in `/usr/share/mimogate/config.default.yaml` skeleton out of the box) and compiles runtime overrides into `/var/run/mimogate/mimogate.yaml` using OpenWrt `ucode`.
@@ -41,7 +41,7 @@ It pairs **clean multi-node & subscription management** with **non-intrusive raw
   - **Status & logs** provides Baidu/Google connectivity checks, stacked **MimoGate log** and **Mihomo log** panels, and live `log-level` (`error` / `warning` / `info` / `debug`) switching (automatically restarting MimoGate when running).
 
 - **Clean & Intuitive LuCI Experience (Inspired by HomeProxy)**
-  - Organized into four pages: **Proxy settings** (live status bar + Basic settings / Access control tabs), **Node management** (Proxy nodes + batch share-link import + Subscriptions), **Configuration editor** (raw YAML editor + validation + default skeleton), and **Status & logs** (connectivity check + live log level + stacked log panels).
+  - Organized into four pages: **Proxy settings** (live status bar + instant outbound switcher + Basic settings / Access control tabs), **Node management** (Proxy nodes + batch share-link import + Subscriptions), **Configuration editor** (raw YAML editor + validation + default skeleton), and **Status & logs** (connectivity check + live log level + stacked log panels).
   - Supports English and Simplified Chinese (`zh_Hans`) as well as OpenWrt dark mode. All RPC methods enforce an OpenWrt `root` administrator session.
 
 ---
@@ -50,7 +50,7 @@ It pairs **clean multi-node & subscription management** with **non-intrusive raw
 
 ```text
 .
-├── luci-app-mimogate/   # MimoGate LuCI app (depends on luci-base, luci-app-firewall, mihomo, kmod-tun, kmod-nft-tproxy, firewall4, ca-bundle)
+├── luci-app-mimogate/   # MimoGate LuCI app (depends on luci-base, luci-app-firewall, mihomo, kmod-tun, kmod-nft-tproxy, firewall4, ca-bundle, ucode-mod-socket)
 └── mihomo-meta/         # OpenWrt package for Mihomo core (MetaCubeX/mihomo, built with with_gvisor)
 ```
 
@@ -85,7 +85,8 @@ make package/mimogate/luci-app-mimogate/compile V=s
 1. Log in to OpenWrt LuCI and navigate to **Services -> MimoGate -> Node management**.
 2. Add one or more **Proxy nodes** (manually or via **Import share links**) and/or add a **Subscription**, then click **Save & Apply**.
 3. Go to **Proxy settings**, choose **Inbound mode** (`TProxy` on port `7893` or `TUN` on `mimogate0`), enable **Proxy switch**, and click **Save & Apply** to start the service — the built-in DNS/routing skeleton works out of the box without editing YAML.
-4. *(Optional)* Customize DNS, `rule-providers`, `rules`, or custom `proxy-groups` on **Configuration editor**, and monitor status, connectivity, and logs on **Status & logs** (or open Zashboard to switch active nodes in `main-out`).
+4. Switch active nodes right from **Current outbound** on **Proxy settings** without restarting Mihomo (changes sync automatically with Zashboard if enabled).
+5. *(Optional)* Customize DNS, `rule-providers`, `rules`, or custom `proxy-groups` on **Configuration editor**, and monitor status, connectivity, and logs on **Status & logs**.
 
 > [!IMPORTANT]
 > **Upgrading from 0.2.x**:
@@ -100,7 +101,7 @@ make package/mimogate/luci-app-mimogate/compile V=s
 - **Key Paths**:
   - Config files (preserved across `sysupgrade`): `/etc/config/mimogate`, `/etc/mimogate/config.yaml`
   - Mainland China IP cache: `/etc/mimogate/cn.nft` (bundled snapshot at `/usr/share/mimogate/cn.nft`)
-  - Runtime config: `/var/run/mimogate/mimogate.yaml`
+  - Runtime config & control socket: `/var/run/mimogate/mimogate.yaml`, `/var/run/mimogate/api.sock`
   - Runtime logs: `/var/log/mimogate/mimogate.log`, `/var/log/mimogate/mihomo.log`
 
 ### Firewall IPv6 Behavior

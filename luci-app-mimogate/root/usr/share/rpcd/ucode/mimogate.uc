@@ -7,6 +7,7 @@ import { connect } from 'ubus';
 const bus = connect();
 const core = '/usr/bin/mihomo';
 const helper = '/usr/share/mimogate/config-helper.uc';
+const apiHelper = '/usr/share/mimogate/mihomo-api.uc';
 const init = '/etc/init.d/mimogate';
 const directory = '/etc/mimogate';
 const config = directory + '/config.yaml';
@@ -282,6 +283,34 @@ function updateCn(request) {
 	}) ?? failure('Could not update the mainland China IP list.');
 }
 
+function runApi(params, fallback, request) {
+	return exec('/usr/bin/ucode', [ apiHelper, ...params ], result => {
+		if (!result)
+			return request.reply(failure(fallback));
+		const out = trim(result.stdout ?? '');
+		if (length(out)) {
+			try {
+				const parsed = json(out);
+				if (type(parsed) == 'object')
+					return request.reply(parsed);
+			} catch (e) {}
+		}
+		request.reply(failure(fallback, substr(trim((result.stderr ?? '') + out), 0, 1024)));
+	}) ?? failure(fallback);
+}
+
+function proxies(request) {
+	return runApi([ 'proxies' ], 'Could not query Mihomo proxies.', request);
+}
+
+function selectProxy(request) {
+	const group = '' + (request.args.group ?? '');
+	const name = '' + (request.args.name ?? '');
+	if (!length(trim(group)) || !length(trim(name)))
+		return failure('Proxy group and node name are required.');
+	return runApi([ 'select', group, name ], 'Could not switch proxy node.', request);
+}
+
 function serviceAction(request) {
 	const action = request.args.action;
 	if (index([ 'start', 'stop', 'restart', 'enable', 'disable', 'clear_log', 'clear_mihomo_log' ], action) < 0)
@@ -305,6 +334,8 @@ return {
 	mimogate: {
 		status: { call: status },
 		version: { call: version },
+		proxies: { call: proxies },
+		select_proxy: { args: { group: '', name: '' }, call: selectProxy },
 		connection_check: { args: { site: '' }, call: connectionCheck },
 		update_cn: { call: updateCn },
 		read_config: { args: { defaults: false }, call: readConfig },
