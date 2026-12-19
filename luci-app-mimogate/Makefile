@@ -6,7 +6,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_VERSION:=0.3.1
-PKG_RELEASE:=13
+PKG_RELEASE:=15
 PKG_LICENSE:=GPL-3.0-only
 PKG_LICENSE_FILES:=LICENSE
 PKG_PO_VERSION:=$(PKG_VERSION)-r$(PKG_RELEASE)
@@ -19,7 +19,7 @@ include $(TOPDIR)/feeds/luci/luci.mk
 
 define Package/luci-app-mimogate/conffiles
 /etc/config/mimogate
-/etc/mimogate/
+/etc/mimogate/config.yaml
 endef
 
 # call BuildPackage - OpenWrt buildroot signature
