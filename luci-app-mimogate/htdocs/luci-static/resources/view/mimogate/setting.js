@@ -212,8 +212,6 @@ return view.extend({
 			if (builtins.length) buckets.push([ _('Built-in'), builtins ]);
 
 			const makeOpt = it => E('option', { 'value': it.name }, formatItemLabel(it));
-			if (buckets.length <= 1)
-				return (buckets[0]?.[1] || []).map(makeOpt);
 			return buckets.map(([ label, list ]) => E('optgroup', { 'label': label }, list.map(makeOpt)));
 		};
 
