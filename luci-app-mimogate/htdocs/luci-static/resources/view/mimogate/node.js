@@ -434,13 +434,14 @@ return view.extend({
 		// Section 1: Custom proxy nodes
 		const s = m.section(form.GridSection, 'node', _('Custom nodes'),
 			_('Used in list order with automatic failover (drag to reorder); falls back to subscription auto if all fail.'));
-		s.anonymous = true;
+		s.anonymous = false;
 		s.addremove = true;
 		s.sortable = true;
 		s.cloneable = true;
 		s.nodescriptions = true;
+		s.sectiontitle = (section_id) => uci.get('mimogate', section_id, 'label') || section_id;
 		s.modaltitle = (section_id) => {
-			const lbl = uci.get('mimogate', section_id, 'label');
+			const lbl = uci.get('mimogate', section_id, 'label') || section_id;
 			return lbl ? _('Edit node: %s').format(lbl) : _('Node configuration');
 		};
 
@@ -480,8 +481,14 @@ return view.extend({
 		});
 
 		o = addOpt(s, form.Value, 'label', _('Name'), null, {
-			rmempty: false, placeholder: _('My Node')
+			modalonly: true, rmempty: false, placeholder: _('My Node')
 		});
+		o.forcewrite = true;
+		o.load = (section_id) => uci.get('mimogate', section_id, 'label') || section_id;
+		o.write = (section_id, formvalue) => {
+			if (uci.get('mimogate', section_id, 'label') !== formvalue)
+				uci.set('mimogate', section_id, 'label', formvalue);
+		};
 		o.validate = (section_id, value) => {
 			if (!section_id) return true;
 			const v = String(value || '').trim();
@@ -721,13 +728,14 @@ return view.extend({
 		// Section 2: Subscriptions (proxy-providers)
 		const sub = m.section(form.GridSection, 'subscription', _('Subscriptions'),
 			_('Managed natively by Mihomo proxy-providers; fetched on start and updated on schedule.'));
-		sub.anonymous = true;
+		sub.anonymous = false;
 		sub.addremove = true;
 		sub.sortable = true;
 		sub.cloneable = true;
 		sub.nodescriptions = true;
+		sub.sectiontitle = (section_id) => uci.get('mimogate', section_id, 'name') || section_id;
 		sub.modaltitle = (section_id) => {
-			const nm = uci.get('mimogate', section_id, 'name');
+			const nm = uci.get('mimogate', section_id, 'name') || section_id;
 			return nm ? _('Edit subscription: %s').format(nm) : _('Subscription configuration');
 		};
 
@@ -737,8 +745,14 @@ return view.extend({
 
 		o = addOpt(sub, form.Value, 'name', _('Name'),
 			_('Provider identifier used in proxy-providers (letters, digits, "_" and "-").'), {
-			rmempty: false, placeholder: 'airport'
+			modalonly: true, rmempty: false, placeholder: 'airport'
 		});
+		o.forcewrite = true;
+		o.load = (section_id) => uci.get('mimogate', section_id, 'name') || section_id;
+		o.write = (section_id, formvalue) => {
+			if (uci.get('mimogate', section_id, 'name') !== formvalue)
+				uci.set('mimogate', section_id, 'name', formvalue);
+		};
 		o.validate = (section_id, value) => {
 			if (!section_id) return true;
 			const v = String(value || '').trim();
