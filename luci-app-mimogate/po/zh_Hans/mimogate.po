@@ -723,9 +723,6 @@ msgstr "Mihomo API 返回无效的节点数据。"
 msgid "Could not load outbound preview."
 msgstr "无法加载出站预览。"
 
-msgid "Switch the active outbound node after starting Mihomo."
-msgstr "启动 Mihomo 后可实时切换出站节点。"
-
 msgid "Custom proxy groups"
 msgstr "自定义策略组"
 

@@ -216,14 +216,18 @@ return view.extend({
 		};
 
 		const getStoppedView = (pv) => {
-			if (!pv)
-				return [ _('Service is not running'), '—', _('Switch the active outbound node after starting Mihomo.') ];
-			if (pv.custom_groups)
+			if (pv?.custom_groups)
 				return [ _('Custom proxy groups'), '—', _('Custom proxy groups detected. Switch after start.') ];
-			const n = pv.node_count || 0, s = pv.sub_count || 0;
+			const nodes = uci.sections('mimogate', 'node').filter(sec => sec.enabled !== '0');
+			const subs = uci.sections('mimogate', 'subscription').filter(sec => sec.enabled !== '0');
+			const n = nodes.length, s = subs.length;
 			if (!n && !s)
 				return [ _('No nodes configured'), '—', [ _('Enable a node or subscription on '), E('a', { 'href': L.url('admin/services/mimogate/node') }, _('Node management')) ] ];
-			const lbl = pv.label || 'auto';
+			const firstNode = n ? String(nodes[0].label || '').trim() : '';
+			const firstSub = s ? String(subs[0].name || '').trim() : '';
+			const lbl = (n === 1 && !s) ? (firstNode || '—')
+				: n ? (firstNode ? 'auto → ' + firstNode : 'auto')
+				: (s === 1 && firstSub) ? ('auto · ' + firstSub) : 'auto';
 			return [ lbl, lbl, _('Service is not running (%d custom, %d sub). Switch after start.').format(n, s) ];
 		};
 

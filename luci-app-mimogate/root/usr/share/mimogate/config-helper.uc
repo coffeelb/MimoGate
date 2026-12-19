@@ -1490,26 +1490,8 @@ function cmdBuildCnNft(src, dst) {
 }
 
 function cmdPreview(src) {
-	const uci = cursor();
-	let nodeCount = 0, firstNode = '', subCount = 0, firstSub = '';
-	uci.foreach('mimogate', 'node', s => {
-		if (type(s) != 'object' || s.enabled == '0') return;
-		if (!nodeCount) firstNode = trim('' + (s.label ?? ''));
-		nodeCount++;
-	});
-	uci.foreach('mimogate', 'subscription', s => {
-		if (type(s) != 'object' || s.enabled == '0') return;
-		if (!subCount) firstSub = trim('' + (s.name ?? ''));
-		subCount++;
-	});
 	const customGroups = (src && fs.stat(src)?.size && fs.access(src, 'r')) ? !!inspectFields(src).hasProxyGroups : false;
-	let label = '';
-	if (!customGroups && (nodeCount || subCount)) {
-		if (nodeCount == 1 && !subCount) label = firstNode || '—';
-		else if (nodeCount) label = firstNode ? 'auto → ' + firstNode : 'auto';
-		else label = (subCount == 1 && firstSub) ? 'auto · ' + firstSub : 'auto';
-	}
-	print(sprintf('%J\n', { ok: true, mode: 'preview', custom_groups: customGroups, node_count: nodeCount, sub_count: subCount, label }));
+	print(sprintf('%J\n', { ok: true, mode: 'preview', custom_groups: customGroups }));
 }
 
 const cmd = ARGV[0];
