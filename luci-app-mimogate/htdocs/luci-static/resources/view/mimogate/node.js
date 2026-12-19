@@ -445,9 +445,17 @@ return view.extend({
 			return lbl ? _('Edit node: %s').format(lbl) : _('Node configuration');
 		};
 
+		const swapFirstTwoCols = (sectionEl) => {
+			for (const tr of sectionEl.querySelectorAll('tr.cbi-section-table-titles, tr.cbi-section-table-row:not(.placeholder)')) {
+				if (tr.children.length >= 2)
+					tr.insertBefore(tr.children[1], tr.children[0]);
+			}
+		};
+
 		const origRenderContents = s.renderContents;
 		s.renderContents = function(cfgsections, nodes) {
 			const sectionEl = origRenderContents.call(this, cfgsections, nodes);
+			swapFirstTwoCols(sectionEl);
 			importBtn.disabled = !!this.map?.readonly;
 			sectionEl.querySelector('.cbi-section-create')?.append(' ', importBtn);
 			return sectionEl;
@@ -737,6 +745,13 @@ return view.extend({
 		sub.modaltitle = (section_id) => {
 			const nm = uci.get('mimogate', section_id, 'name') || section_id;
 			return nm ? _('Edit subscription: %s').format(nm) : _('Subscription configuration');
+		};
+
+		const origSubRenderContents = sub.renderContents;
+		sub.renderContents = function(cfgsections, nodes) {
+			const sectionEl = origSubRenderContents.call(this, cfgsections, nodes);
+			swapFirstTwoCols(sectionEl);
+			return sectionEl;
 		};
 
 		addOpt(sub, form.Flag, 'enabled', _('Enabled'), null, {
