@@ -972,7 +972,7 @@ function cmdPrepare(src, dst, opts) {
 	if (!info.hasProfile) {
 		push(out,
 			'profile:',
-			'  store-selected: false'
+			'  store-selected: true'
 		);
 	}
 
