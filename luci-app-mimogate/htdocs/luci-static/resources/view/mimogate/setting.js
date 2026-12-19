@@ -156,12 +156,14 @@ return view.extend({
 		let cnStateEl = null;
 		let cnUpdateBtn = null;
 		let cnUpdating = false;
-		let serviceRunning = !!(statusRes?.ok && statusRes.running);
-		let proxyGroups = (serviceRunning && proxiesRes?.ok && Array.isArray(proxiesRes.groups)) ? proxiesRes.groups : [];
+		let serviceState = statusRes?.ok ? (statusRes.running ? 'running' : 'stopped') : 'unknown';
+		let proxyGroups = (serviceState === 'running' && proxiesRes?.ok && Array.isArray(proxiesRes.groups)) ? proxiesRes.groups : [];
+		let stoppedPreview = (serviceState === 'stopped' && proxiesRes?.ok && proxiesRes.mode === 'preview') ? proxiesRes : null;
 		let selectedGroup = proxyGroups[0]?.name || '';
 		let outboundBusy = false;
 		let groupSelectEl = null;
 		let nodeSelectEl = null;
+		let descEl = null;
 
 		const setCnState = text => {
 			cnStateText = text;
@@ -215,10 +217,25 @@ return view.extend({
 			return buckets.map(([ label, list ]) => E('optgroup', { 'label': label }, list.map(makeOpt)));
 		};
 
+		const getStoppedView = (pv) => {
+			if (!pv)
+				return [ _('Service is not running'), '—', _('Switch the active outbound node after starting Mihomo.') ];
+			if (pv.custom_groups)
+				return [ _('Custom proxy groups'), '—', _('Custom proxy groups detected. Switch after start.') ];
+			const n = pv.node_count || 0, s = pv.sub_count || 0;
+			if (!n && !s)
+				return [ _('No nodes configured'), '—', [ _('Enable a node or subscription on '), E('a', { 'href': L.url('admin/services/mimogate/node') }, _('Node management')) ] ];
+			const lbl = pv.label || 'auto';
+			return [ lbl, lbl, _('Service is not running (%d custom, %d sub). Switch after start.').format(n, s) ];
+		};
+
 		const renderOutbound = () => {
-			const grp = serviceRunning ? getActiveGroup() : null;
-			if (!grp || !grp.now) {
-				dom.content(barOutEl, E('span', { 'class': 'mimogate-text muted' }, '—'));
+			const running = serviceState === 'running';
+			const grp = running ? getActiveGroup() : null;
+			const sv = serviceState === 'stopped' ? getStoppedView(stoppedPreview) : null;
+
+			if (!running || !grp || !grp.now) {
+				dom.content(barOutEl, E('span', { 'class': 'mimogate-text muted' }, sv ? sv[1] : '—'));
 			} else {
 				const label = grp.effective ? '%s → %s'.format(grp.now, grp.effective) : grp.now;
 				dom.content(barOutEl, label);
@@ -227,11 +244,11 @@ return view.extend({
 			if (!nodeSelectEl)
 				return;
 
-			const disabled = !serviceRunning || !grp || outboundBusy;
+			const disabled = !running || !grp || outboundBusy;
 			if (groupSelectEl) {
-				groupSelectEl.style.display = (serviceRunning && proxyGroups.length > 1) ? '' : 'none';
+				groupSelectEl.style.display = (running && proxyGroups.length > 1) ? '' : 'none';
 				groupSelectEl.disabled = disabled;
-				if (document.activeElement !== groupSelectEl) {
+				if (running && document.activeElement !== groupSelectEl) {
 					dom.content(groupSelectEl, proxyGroups.map(g => E('option', { 'value': g.name }, g.name)));
 					if (grp)
 						groupSelectEl.value = grp.name;
@@ -239,36 +256,54 @@ return view.extend({
 			}
 
 			nodeSelectEl.disabled = disabled;
-			if (document.activeElement !== nodeSelectEl) {
-				if (!serviceRunning) {
-					dom.content(nodeSelectEl, E('option', { 'value': '' }, _('Service is not running')));
-				} else if (!grp || !grp.items?.length) {
+			if (!running) {
+				const text = sv ? sv[0] : _('Status unknown');
+				dom.content(nodeSelectEl, E('option', { 'value': '' }, text));
+				nodeSelectEl.title = text;
+			} else if (document.activeElement !== nodeSelectEl) {
+				nodeSelectEl.title = '';
+				if (!grp || !grp.items?.length) {
 					dom.content(nodeSelectEl, E('option', { 'value': '' }, _('No selectable outbound')));
 				} else {
 					dom.content(nodeSelectEl, buildNodeOptions(grp.items));
 					nodeSelectEl.value = grp.now || '';
 				}
 			}
+
+			if (descEl) {
+				dom.content(descEl, running
+					? _('Switch the active outbound node immediately without restarting Mihomo. Stays in sync with Dashboard.')
+					: (sv ? sv[2] : _('Unable to read service status.')));
+			}
 		};
 
 		const syncProxies = () => {
-			if (!serviceRunning) {
+			if (serviceState === 'unknown') {
 				proxyGroups = [];
+				stoppedPreview = null;
 				renderOutbound();
 				return Promise.resolve();
 			}
+			const expectedState = serviceState;
 			return L.resolveDefault(getProxies(), null).then(res => {
-				if (res?.ok && Array.isArray(res.groups))
-					proxyGroups = res.groups;
-				else if (!serviceRunning)
+				if (serviceState !== expectedState)
+					return;
+				if (serviceState === 'running') {
+					if (res?.ok && Array.isArray(res.groups))
+						proxyGroups = res.groups;
+					else if (res?.mode === 'preview')
+						proxyGroups = [];
+				} else if (serviceState === 'stopped') {
 					proxyGroups = [];
+					stoppedPreview = (res?.ok && res.mode === 'preview') ? res : null;
+				}
 				renderOutbound();
 			});
 		};
 
 		const renderStatus = (st) => {
 			if (st == null) {
-				serviceRunning = false;
+				serviceState = 'unknown';
 				dom.content(barStateEl, [
 					E('span', { 'class': 'mimogate-dot muted' }),
 					E('span', { 'class': 'mimogate-text muted' }, _('Unknown'))
@@ -276,10 +311,11 @@ return view.extend({
 				dom.content(barPanelEl, '—');
 				setCnState('—');
 				proxyGroups = [];
+				stoppedPreview = null;
 				renderOutbound();
 				return;
 			}
-			serviceRunning = !!st.running;
+			serviceState = st.running ? 'running' : 'stopped';
 			const cls = st.running ? 'success' : 'danger';
 			const text = st.running ? _('Running') : _('Stopped');
 			dom.content(barStateEl, [
@@ -294,20 +330,28 @@ return view.extend({
 				? '%s · %s'.format(_('Bundled'), st.cn_bundled_date)
 				: _('Bundled snapshot');
 			setCnState(cnTime ? '%s · %s'.format(_('Cached'), cnTime) : bundledLabel);
-			if (!serviceRunning) {
+			if (serviceState !== 'running') {
 				proxyGroups = [];
 				renderOutbound();
 			}
 		};
 
 		const syncStatus = () => L.resolveDefault(getStatus(), null).then(st => {
+			const prevState = serviceState;
 			renderStatus(st?.ok ? st : null);
-			if (st?.ok && st.running && !outboundBusy)
+			if (serviceState === 'running' && !outboundBusy)
+				return syncProxies();
+			if (serviceState === 'stopped' && (prevState === 'running' || (prevState === 'unknown' && !stoppedPreview)))
 				return syncProxies();
 		});
 
 		renderStatus(statusRes?.ok ? statusRes : null);
 		renderOutbound();
+		const initialStateMismatch =
+			(serviceState === 'running' && proxiesRes?.mode === 'preview') ||
+			(serviceState === 'stopped' && Array.isArray(proxiesRes?.groups));
+		if (initialStateMismatch)
+			syncProxies();
 
 		const createOutboundWidget = () => {
 			groupSelectEl = E('select', {
@@ -323,7 +367,7 @@ return view.extend({
 				'change': async () => {
 					const grp = getActiveGroup();
 					const chosen = nodeSelectEl.value;
-					if (!grp || !chosen || chosen === grp.now)
+					if (serviceState !== 'running' || !grp || !chosen || chosen === grp.now)
 						return;
 					outboundBusy = true;
 					renderOutbound();
@@ -344,8 +388,12 @@ return view.extend({
 					}
 				}
 			});
+			descEl = E('div', { 'class': 'cbi-value-description' });
 			renderOutbound();
-			return E('div', { 'class': 'mimogate-outbound-row' }, [ groupSelectEl, nodeSelectEl ]);
+			return E('div', {}, [
+				E('div', { 'class': 'mimogate-outbound-row' }, [ groupSelectEl, nodeSelectEl ]),
+				descEl
+			]);
 		};
 
 		const createUpdateCnWidget = () => {
@@ -405,8 +453,7 @@ return view.extend({
 			_('Enable MimoGate and start on boot.'));
 		o.rmempty = false;
 
-		o = s.taboption('general', form.DummyValue, '_outbound', _('Current outbound'),
-			_('Switch the active outbound node immediately without restarting Mihomo. Stays in sync with Dashboard.'));
+		o = s.taboption('general', form.DummyValue, '_outbound', _('Current outbound'));
 		o.cfgvalue = createOutboundWidget;
 
 		o = s.taboption('general', form.ListValue, 'inbound_mode', _('Inbound mode'),

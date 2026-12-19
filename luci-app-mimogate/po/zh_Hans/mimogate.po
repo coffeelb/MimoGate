@@ -720,3 +720,29 @@ msgstr "Mihomo API 返回无效 JSON。"
 msgid "Invalid proxies payload from Mihomo API."
 msgstr "Mihomo API 返回无效的节点数据。"
 
+msgid "Could not load outbound preview."
+msgstr "无法加载出站预览。"
+
+msgid "Switch the active outbound node after starting Mihomo."
+msgstr "启动 Mihomo 后可实时切换出站节点。"
+
+msgid "Custom proxy groups"
+msgstr "自定义策略组"
+
+msgid "Custom proxy groups detected. Switch after start."
+msgstr "检测到自定义策略组，启动后可实时切换。"
+
+msgid "No nodes configured"
+msgstr "未配置节点"
+
+msgid "Enable a node or subscription on "
+msgstr "请先在以下页面启用节点或订阅："
+
+msgid "Service is not running (%d custom, %d sub). Switch after start."
+msgstr "服务未运行（%d 个自建 / %d 个订阅），启动后可实时切换。"
+
+msgid "Status unknown"
+msgstr "状态未知"
+
+msgid "Unable to read service status."
+msgstr "无法获取运行状态。"

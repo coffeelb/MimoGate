@@ -1489,6 +1489,29 @@ function cmdBuildCnNft(src, dst) {
 		fail('Could not write cn.nft.');
 }
 
+function cmdPreview(src) {
+	const uci = cursor();
+	let nodeCount = 0, firstNode = '', subCount = 0, firstSub = '';
+	uci.foreach('mimogate', 'node', s => {
+		if (type(s) != 'object' || s.enabled == '0') return;
+		if (!nodeCount) firstNode = trim('' + (s.label ?? ''));
+		nodeCount++;
+	});
+	uci.foreach('mimogate', 'subscription', s => {
+		if (type(s) != 'object' || s.enabled == '0') return;
+		if (!subCount) firstSub = trim('' + (s.name ?? ''));
+		subCount++;
+	});
+	const customGroups = (src && fs.stat(src)?.size && fs.access(src, 'r')) ? !!inspectFields(src).hasProxyGroups : false;
+	let label = '';
+	if (!customGroups && (nodeCount || subCount)) {
+		if (nodeCount == 1 && !subCount) label = firstNode || '—';
+		else if (nodeCount) label = firstNode ? 'auto → ' + firstNode : 'auto';
+		else label = (subCount == 1 && firstSub) ? 'auto · ' + firstSub : 'auto';
+	}
+	print(sprintf('%J\n', { ok: true, mode: 'preview', custom_groups: customGroups, node_count: nodeCount, sub_count: subCount, label }));
+}
+
 const cmd = ARGV[0];
 if (cmd == 'prepare') {
 	const opts = { skeleton: false, override: null };
@@ -1508,5 +1531,7 @@ if (cmd == 'prepare') {
 	cmdFirewall(ARGV[1], ARGV[2]);
 else if (cmd == 'build-cn-nft' && length(ARGV) == 3)
 	cmdBuildCnNft(ARGV[1], ARGV[2]);
+else if (cmd == 'preview' && length(ARGV) <= 2)
+	cmdPreview(ARGV[1] || '');
 else
-	fail('Usage: config-helper.uc <prepare [--skeleton] [--override file] src dst | firewall src dst | build-cn-nft src dst>');
+	fail('Usage: config-helper.uc <prepare [--skeleton] [--override file] src dst | firewall src dst | build-cn-nft src dst | preview [src]>');

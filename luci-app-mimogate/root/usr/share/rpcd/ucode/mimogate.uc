@@ -294,7 +294,25 @@ function runApi(params, fallback, request) {
 }
 
 function proxies(request) {
-	return runApi([ 'proxies' ], 'Could not query Mihomo proxies.', request);
+	return bus.defer('service', 'list', { name: 'mimogate' }, (code, state) => {
+		if (code != 0)
+			return request.reply(failure('Could not read procd service status.'));
+		if (state?.mimogate?.instances?.main?.running) {
+			if (!runApi([ 'proxies' ], 'Could not query Mihomo proxies.', request))
+				request.reply(failure('Could not query Mihomo proxies.'));
+			return;
+		}
+		const source = fs.stat(config)?.size ? config : template;
+		if (!exec('/usr/bin/ucode', [ helper, 'preview', source ], r => {
+			try {
+				const out = json(trim(r?.stdout ?? ''));
+				if (r?.code == 0 && type(out) == 'object')
+					return request.reply(out);
+			} catch (e) {}
+			request.reply(failure('Could not load outbound preview.'));
+		}))
+			request.reply(failure('Could not load outbound preview.'));
+	}) ?? failure('Could not read procd service status.');
 }
 
 function selectProxy(request) {
