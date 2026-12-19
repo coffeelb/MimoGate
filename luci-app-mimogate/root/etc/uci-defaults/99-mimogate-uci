@@ -2,7 +2,7 @@
 
 WORKDIR=/etc/mimogate
 
-uci -q set mimogate.config.enabled='0'
+uci -q get mimogate.config.enabled >/dev/null || uci -q set mimogate.config.enabled='0'
 
 if [ -f "$WORKDIR/proxy-ports" ]; then
 	ports="$(tr '\n' ' ' < "$WORKDIR/proxy-ports" | sed 's/^[ \t]*//;s/[ \t]*$//')"
