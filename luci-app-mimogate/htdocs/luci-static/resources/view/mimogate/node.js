@@ -445,17 +445,33 @@ return view.extend({
 			return lbl ? _('Edit node: %s').format(lbl) : _('Node configuration');
 		};
 
-		const swapFirstTwoCols = (sectionEl) => {
+		const alignGridTable = (sectionEl) => {
 			for (const tr of sectionEl.querySelectorAll('tr.cbi-section-table-titles, tr.cbi-section-table-row:not(.placeholder)')) {
 				if (tr.children.length >= 2)
 					tr.insertBefore(tr.children[1], tr.children[0]);
 			}
+			const tableEl = sectionEl.querySelector('table.cbi-section-table');
+			if (tableEl)
+				tableEl.style.tableLayout = 'fixed';
+			const headerRow = sectionEl.querySelector('tr.cbi-section-table-titles:not(.cbi-section-table-filter)');
+			if (headerRow && headerRow.children.length >= 2) {
+				headerRow.children[0].style.width = '76px';
+				headerRow.children[1].style.width = '18%';
+				const lastTh = headerRow.lastElementChild;
+				if (lastTh?.classList.contains('cbi-section-actions'))
+					lastTh.style.width = '240px';
+			}
+			const placeholderTd = sectionEl.querySelector('tr.cbi-section-table-row.placeholder > td');
+			if (placeholderTd && headerRow)
+				placeholderTd.colSpan = headerRow.children.length;
+			for (const td of sectionEl.querySelectorAll('tr.cbi-section-table-row:not(.placeholder) > td:not(.cbi-section-actions)'))
+				td.style.overflowWrap = 'anywhere';
 		};
 
 		const origRenderContents = s.renderContents;
 		s.renderContents = function(cfgsections, nodes) {
 			const sectionEl = origRenderContents.call(this, cfgsections, nodes);
-			swapFirstTwoCols(sectionEl);
+			alignGridTable(sectionEl);
 			importBtn.disabled = !!this.map?.readonly;
 			sectionEl.querySelector('.cbi-section-create')?.append(' ', importBtn);
 			return sectionEl;
@@ -750,7 +766,7 @@ return view.extend({
 		const origSubRenderContents = sub.renderContents;
 		sub.renderContents = function(cfgsections, nodes) {
 			const sectionEl = origSubRenderContents.call(this, cfgsections, nodes);
-			swapFirstTwoCols(sectionEl);
+			alignGridTable(sectionEl);
 			return sectionEl;
 		};
 
