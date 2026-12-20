@@ -1,0 +1,121 @@
+name: Build Mihomo APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: 'OpenWrt target/subtarget'
+        required: true
+        default: 'x86/64'
+        type: choice
+        options:
+          - x86/64
+          - mediatek/filogic
+      release_tag:
+        description: 'GitHub Release tag to upload to'
+        required: false
+        default: 'mihomo-openwrt'
+        type: string
+      publish_release:
+        description: 'Upload built APK to GitHub Release'
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+
+env:
+  OPENWRT_VERSION: '25.12.6'
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve package and target metadata
+        id: meta
+        run: |
+          pkg_ver=$(sed -n 's/^PKG_VERSION:=//p' mihomo-meta/Makefile)
+          [ -n "$pkg_ver" ] || { echo "PKG_VERSION not found in mihomo-meta/Makefile" >&2; exit 1; }
+          target="${{ inputs.target }}"
+          case "$target" in
+            x86/64) pkg_arch="x86_64" ;;
+            mediatek/filogic) pkg_arch="aarch64_cortex-a53" ;;
+            *) echo "Unsupported target: $target" >&2; exit 1 ;;
+          esac
+          release_tag="${{ inputs.release_tag }}"
+          [ -n "$release_tag" ] || release_tag="mihomo-openwrt"
+          echo "version=${pkg_ver}" >> "$GITHUB_OUTPUT"
+          echo "target=${target}" >> "$GITHUB_OUTPUT"
+          echo "arch=${pkg_arch}" >> "$GITHUB_OUTPUT"
+          echo "release_tag=${release_tag}" >> "$GITHUB_OUTPUT"
+          echo "asset=mihomo-meta-${pkg_ver}-${pkg_arch}.apk" >> "$GITHUB_OUTPUT"
+
+      - name: Install host prerequisites
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends zstd gawk file git rsync unzip
+
+      - name: Download and verify OpenWrt SDK
+        id: sdk
+        run: |
+          base_url="https://downloads.openwrt.org/releases/${OPENWRT_VERSION}/targets/${{ steps.meta.outputs.target }}"
+          mkdir -p /tmp/openwrt-sdk
+          cd /tmp/openwrt-sdk
+          curl -fsSLO "${base_url}/sha256sums"
+          sdk_tar=$(awk '/openwrt-sdk-.*\.tar\.zst$/ { sub(/^\*/, "", $2); print $2; exit }' sha256sums)
+          [ -n "$sdk_tar" ] || { echo "SDK tarball not found in sha256sums" >&2; exit 1; }
+          curl -fsSLO "${base_url}/${sdk_tar}"
+          grep -F "${sdk_tar}" sha256sums | sha256sum -c -
+          tar --zstd -xf "$sdk_tar"
+          sdk_dir="/tmp/openwrt-sdk/${sdk_tar%.tar.zst}"
+          echo "dir=${sdk_dir}" >> "$GITHUB_OUTPUT"
+
+      - name: Build mihomo-meta APK
+        run: |
+          cd "${{ steps.sdk.outputs.dir }}"
+          ./scripts/feeds update packages
+          ./scripts/feeds install golang
+          ln -s "${GITHUB_WORKSPACE}/mihomo-meta" package/mihomo-meta
+          make defconfig
+          make package/feeds/packages/golang/host/compile -j"$(nproc)" V=s
+          make -r -C package/mihomo-meta TOPDIR="$PWD" \
+            CONFIG_PACKAGE_mihomo-meta=m \
+            compile V=s
+
+          apk_src=$(find bin/packages -type f -name "mihomo-meta-${{ steps.meta.outputs.version }}*.apk" | head -n 1)
+          [ -n "$apk_src" ] || { echo "Built mihomo-meta APK not found under bin/packages" >&2; find bin/packages -type f; exit 1; }
+          echo "Found built APK: $apk_src"
+          staging_dir/host/bin/apk adbdump "$apk_src" | head -n 40
+
+          mkdir -p "${GITHUB_WORKSPACE}/dist"
+          cp -v "$apk_src" "${GITHUB_WORKSPACE}/dist/${{ steps.meta.outputs.asset }}"
+          cd "${GITHUB_WORKSPACE}/dist"
+          sha256sum "${{ steps.meta.outputs.asset }}" | tee "${{ steps.meta.outputs.asset }}.sha256"
+          ls -lh
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mihomo-meta-${{ steps.meta.outputs.version }}-${{ steps.meta.outputs.arch }}
+          path: dist/*
+
+      - name: Publish to GitHub Release
+        if: ${{ inputs.publish_release }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.meta.outputs.release_tag }}
+          ASSET: dist/${{ steps.meta.outputs.asset }}
+        run: |
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" "$ASSET" --clobber
+          else
+            gh release create "$RELEASE_TAG" "$ASSET" \
+              --target "$GITHUB_SHA" \
+              --title "mihomo · OpenWrt" \
+              --notes "Prebuilt Mihomo core packages for OpenWrt ${OPENWRT_VERSION}."
+          fi
