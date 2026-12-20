@@ -4,11 +4,12 @@ on:
   workflow_dispatch:
     inputs:
       target:
-        description: 'OpenWrt target/subtarget'
+        description: 'OpenWrt target/subtarget to build'
         required: true
-        default: 'x86/64'
+        default: 'all'
         type: choice
         options:
+          - all
           - x86/64
           - mediatek/filogic
       release_tag:
@@ -32,6 +33,10 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(inputs.target == 'x86/64' && '[{"target":"x86/64","arch":"x86_64"}]' || inputs.target == 'mediatek/filogic' && '[{"target":"mediatek/filogic","arch":"aarch64_cortex-a53"}]' || '[{"target":"x86/64","arch":"x86_64"},{"target":"mediatek/filogic","arch":"aarch64_cortex-a53"}]') }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -41,19 +46,13 @@ jobs:
         run: |
           pkg_ver=$(sed -n 's/^PKG_VERSION:=//p' mihomo-meta/Makefile)
           [ -n "$pkg_ver" ] || { echo "PKG_VERSION not found in mihomo-meta/Makefile" >&2; exit 1; }
-          target="${{ inputs.target }}"
-          case "$target" in
-            x86/64) pkg_arch="x86_64" ;;
-            mediatek/filogic) pkg_arch="aarch64_cortex-a53" ;;
-            *) echo "Unsupported target: $target" >&2; exit 1 ;;
-          esac
           release_tag="${{ inputs.release_tag }}"
           [ -n "$release_tag" ] || release_tag="mihomo-openwrt"
           echo "version=${pkg_ver}" >> "$GITHUB_OUTPUT"
-          echo "target=${target}" >> "$GITHUB_OUTPUT"
-          echo "arch=${pkg_arch}" >> "$GITHUB_OUTPUT"
+          echo "target=${{ matrix.target }}" >> "$GITHUB_OUTPUT"
+          echo "arch=${{ matrix.arch }}" >> "$GITHUB_OUTPUT"
           echo "release_tag=${release_tag}" >> "$GITHUB_OUTPUT"
-          echo "asset=mihomo-meta-${pkg_ver}-${pkg_arch}.apk" >> "$GITHUB_OUTPUT"
+          echo "asset=mihomo-meta-${pkg_ver}-${{ matrix.arch }}.apk" >> "$GITHUB_OUTPUT"
 
       - name: Install host prerequisites
         run: |
@@ -63,7 +62,7 @@ jobs:
       - name: Download and verify OpenWrt SDK
         id: sdk
         run: |
-          base_url="https://downloads.openwrt.org/releases/${OPENWRT_VERSION}/targets/${{ steps.meta.outputs.target }}"
+          base_url="https://downloads.openwrt.org/releases/${OPENWRT_VERSION}/targets/${{ matrix.target }}"
           mkdir -p /tmp/openwrt-sdk
           cd /tmp/openwrt-sdk
           curl -fsSLO "${base_url}/sha256sums"
@@ -75,15 +74,38 @@ jobs:
           sdk_dir="/tmp/openwrt-sdk/${sdk_tar%.tar.zst}"
           echo "dir=${sdk_dir}" >> "$GITHUB_OUTPUT"
 
+      - name: Cache dl/, Go toolchain, and Go build cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ steps.sdk.outputs.dir }}/dl
+            ${{ steps.sdk.outputs.dir }}/staging_dir/hostpkg
+            ${{ steps.sdk.outputs.dir }}/tmp/go-build
+          key: mihomo-${{ env.OPENWRT_VERSION }}-${{ matrix.arch }}-${{ hashFiles('mihomo-meta/Makefile') }}
+          restore-keys: |
+            mihomo-${{ env.OPENWRT_VERSION }}-${{ matrix.arch }}-
+
       - name: Build mihomo-meta APK
         run: |
           cd "${{ steps.sdk.outputs.dir }}"
           ./scripts/feeds update packages
           ./scripts/feeds install golang
-          ln -s "${GITHUB_WORKSPACE}/mihomo-meta" package/mihomo-meta
+          ln -sfn "${GITHUB_WORKSPACE}/mihomo-meta" package/mihomo-meta
           make defconfig
-          make package/feeds/packages/golang/host/compile -j"$(nproc)" V=s
+
+          go_ver=$(sed -n 's/^GO_DEFAULT_VERSION:=//p' feeds/packages/lang/golang/golang-values.mk)
+          if [ -n "$go_ver" ] && [ -x "staging_dir/hostpkg/lib/go-${go_ver}/bin/go" ]; then
+            echo "Using cached Go ${go_ver} toolchain from staging_dir/hostpkg"
+          else
+            make package/feeds/packages/golang/host/compile -j"$(nproc)" V=s
+          fi
+
+          # Export HOST_OS/HOST_ARCH so golang-package.mk resolves GO_HOST_TARGET_SAME
+          # correctly on x86_64 runners (otherwise go install writes to bin/ while
+          # golang-build.sh checks bin/linux_amd64/).
           make -r -C package/mihomo-meta TOPDIR="$PWD" \
+            HOST_OS="$(uname -s)" \
+            HOST_ARCH="$(uname -m)" \
             CONFIG_PACKAGE_mihomo-meta=m \
             compile V=s
 
