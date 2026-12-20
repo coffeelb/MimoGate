@@ -100,6 +100,11 @@ jobs:
             make package/feeds/packages/golang/host/compile -j"$(nproc)" V=s
           fi
 
+          # Populate staging_dir/target-*/pkginfo/{libgcc,libc}.provides so
+          # CheckDependencies resolves libc.so and libgcc_s.so.1 for CGO binaries
+          # without invoking top-level package/mihomo-meta/compile (which pulls kmods).
+          make package/toolchain/compile -j"$(nproc)" V=s
+
           # Export HOST_OS/HOST_ARCH so golang-package.mk resolves GO_HOST_TARGET_SAME
           # correctly on x86_64 runners (otherwise go install writes to bin/ while
           # golang-build.sh checks bin/linux_amd64/).
