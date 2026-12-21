@@ -73,8 +73,6 @@ html[data-darkmode="true"] .mimogate-conn-status.muted { color: #9ca3af; backgro
 	gap: 8px;
 }
 .mimogate-log-toolbar {
-	margin-left: auto;
-	justify-content: flex-end;
 	font-size: 1rem;
 	font-weight: normal;
 }
@@ -162,7 +160,7 @@ return view.extend({
 
 			const clearBtn = E('button', {
 				'type': 'button',
-				'class': 'btn cbi-button cbi-button-negative',
+				'class': 'btn cbi-button',
 				'click': ui.createHandlerFn(this, async () => {
 					try {
 						const res = await serviceAction(meta.clearAction);
