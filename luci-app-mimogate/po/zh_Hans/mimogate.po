@@ -567,6 +567,12 @@ msgstr "Reality 公钥 (Public Key)"
 msgid "Reality Short ID"
 msgstr "Reality Short ID"
 
+msgid "Support X25519MLKEM768"
+msgstr "支持 X25519MLKEM768"
+
+msgid "Required by Xray-core v26.9.8+ REALITY servers (use chrome fingerprint). Disable only for older servers."
+msgstr "连接 Xray-core v26.9.8+ REALITY 服务端必需（指纹需选 chrome）。仅在连接旧版本服务端时关闭。"
+
 msgid "TCP Fast Open"
 msgstr "TCP Fast Open"
 

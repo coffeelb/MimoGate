@@ -406,6 +406,8 @@ function compileNode(node) {
 			const rOpts = { 'public-key': pk };
 			if (nonEmpty(node.reality_short_id))
 				rOpts['short-id'] = trim('' + node.reality_short_id);
+			if (node.reality_support_x25519mlkem768 != '0')
+				rOpts['support-x25519mlkem768'] = true;
 			ob['reality-opts'] = rOpts;
 		} else if (sec == 'tls') {
 			ob.tls = true;

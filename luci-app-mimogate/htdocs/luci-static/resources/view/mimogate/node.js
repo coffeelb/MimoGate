@@ -700,6 +700,10 @@ return view.extend({
 		addOpt(s, form.Value, 'reality_short_id', _('Reality Short ID'), null, {
 			modalonly: true, optional: true, depends: [{ 'type': 'vless', 'security': 'reality' }]
 		});
+		addOpt(s, form.Flag, 'reality_support_x25519mlkem768', _('Support X25519MLKEM768'),
+			_('Required by Xray-core v26.9.8+ REALITY servers (use chrome fingerprint). Disable only for older servers.'), {
+			modalonly: true, default: '1', rmempty: false, depends: [{ 'type': 'vless', 'security': 'reality' }]
+		});
 		addOpt(s, form.Flag, 'tcp_fast_open', _('TCP Fast Open'), null, {
 			modalonly: true, default: '0',
 			depends: [[ 'type', /^(vless|trojan|shadowsocks|anytls|socks|http)$/ ]]
