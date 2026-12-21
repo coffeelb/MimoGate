@@ -381,8 +381,8 @@ msgstr "无效的订阅配置。"
 msgid "Custom nodes"
 msgstr "自建节点"
 
-msgid "Used in list order with automatic failover (drag to reorder); falls back to subscription auto if all fail."
-msgstr "按顺序优先使用与故障转移（可拖动排序），无可用节点时自动切至订阅优选。"
+msgid "Used in list order with automatic failover (drag to reorder); falls back to subscription auto if all fail. Manual node selections in the dashboard persist across restarts (select \"auto\" to restore)."
+msgstr "按顺序优先使用与故障转移（可拖动排序），无可用节点时自动切至订阅优选。若在面板中手动切过节点，重启后将保留该选择（选回 auto 可恢复）。"
 
 msgid "Subscriptions"
 msgstr "订阅管理"

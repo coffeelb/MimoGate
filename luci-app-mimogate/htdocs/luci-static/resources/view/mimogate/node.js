@@ -433,7 +433,7 @@ return view.extend({
 
 		// Section 1: Custom proxy nodes
 		const s = m.section(form.GridSection, 'node', _('Custom nodes'),
-			_('Used in list order with automatic failover (drag to reorder); falls back to subscription auto if all fail.'));
+			_('Used in list order with automatic failover (drag to reorder); falls back to subscription auto if all fail. Manual node selections in the dashboard persist across restarts (select "auto" to restore).'));
 		s.anonymous = false;
 		s.addremove = true;
 		s.sortable = true;
