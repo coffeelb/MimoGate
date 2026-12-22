@@ -445,17 +445,9 @@ return view.extend({
 			return lbl ? _('Edit node: %s').format(lbl) : _('Node configuration');
 		};
 
-		const swapFirstTwoCols = (sectionEl) => {
-			for (const tr of sectionEl.querySelectorAll('tr.cbi-section-table-titles, tr.cbi-section-table-row:not(.placeholder)')) {
-				if (tr.children.length >= 2)
-					tr.insertBefore(tr.children[1], tr.children[0]);
-			}
-		};
-
 		const origRenderContents = s.renderContents;
 		s.renderContents = function(cfgsections, nodes) {
 			const sectionEl = origRenderContents.call(this, cfgsections, nodes);
-			swapFirstTwoCols(sectionEl);
 			importBtn.disabled = !!this.map?.readonly;
 			sectionEl.querySelector('.cbi-section-create')?.append(' ', importBtn);
 			return sectionEl;
@@ -484,10 +476,6 @@ return view.extend({
 		};
 
 		let o;
-		addOpt(s, form.Flag, 'enabled', _('Enabled'), null, {
-			default: '1', rmempty: false, editable: true
-		});
-
 		o = addOpt(s, form.Value, 'label', _('Name'), null, {
 			modalonly: true, rmempty: false, placeholder: _('My Node')
 		});
@@ -523,6 +511,10 @@ return view.extend({
 
 		addOpt(s, form.DummyValue, '_summary', _('Transport / Security'), null, { modalonly: false })
 			.textvalue = (sid) => nodeSummary(uci.get('mimogate', sid)).summary;
+
+		addOpt(s, form.Flag, 'enabled', _('Enabled'), null, {
+			modalonly: false, default: '1', rmempty: false, editable: true
+		});
 
 		const nonRaw = /^(hysteria2|vless|trojan|shadowsocks|tuic|anytls|socks|http)$/;
 		addOpt(s, form.Value, 'server', _('Server address'), null, {
@@ -751,17 +743,6 @@ return view.extend({
 			return nm ? _('Edit subscription: %s').format(nm) : _('Subscription configuration');
 		};
 
-		const origSubRenderContents = sub.renderContents;
-		sub.renderContents = function(cfgsections, nodes) {
-			const sectionEl = origSubRenderContents.call(this, cfgsections, nodes);
-			swapFirstTwoCols(sectionEl);
-			return sectionEl;
-		};
-
-		addOpt(sub, form.Flag, 'enabled', _('Enabled'), null, {
-			default: '1', rmempty: false, editable: true
-		});
-
 		o = addOpt(sub, form.Value, 'name', _('Name'),
 			_('Provider identifier used in proxy-providers (letters, digits, "_" and "-").'), {
 			modalonly: true, rmempty: false, placeholder: 'airport'
@@ -827,6 +808,10 @@ return view.extend({
 				this.value(cur, cur);
 			return form.ListValue.prototype.load.call(this, section_id);
 		};
+
+		addOpt(sub, form.Flag, 'enabled', _('Enabled'), null, {
+			modalonly: false, default: '1', rmempty: false, editable: true
+		});
 
 		addOpt(sub, form.Value, 'exclude_filter', _('Exclude filter'),
 			_('Optional regular expression to exclude matching nodes (e.g. info/status entries).'), {
