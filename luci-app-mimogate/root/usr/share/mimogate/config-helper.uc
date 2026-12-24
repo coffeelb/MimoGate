@@ -1248,9 +1248,10 @@ function cmdFirewall(src, dst) {
 		push(target, '\t\t' + terminal, '\t}');
 	};
 
+	const portFlags = index(join(',', portList), '-') >= 0 ? 'flags interval; auto-merge; ' : '';
 	const lines = [
 		'table inet mimogate {',
-		'\tset ports { type inet_service; flags interval; auto-merge; elements = { ' + join(', ', portList) + ' }; }',
+		'\tset ports { type inet_service; ' + portFlags + 'elements = { ' + join(', ', portList) + ' }; }',
 		'\tset private4 { type ipv4_addr; flags interval; auto-merge; elements = { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4, 240.0.0.0/4 }; }',
 		'\tset private6 { type ipv6_addr; flags interval; auto-merge; elements = { ::/128, ::1, 2001::/32, fc00::/7, fe80::/10, ff00::/8 }; }',
 		'\tset cn4 { type ipv4_addr; flags interval; auto-merge; }',
@@ -1295,9 +1296,12 @@ function cmdFirewall(src, dst) {
 		push(lines, '\t\tgoto bypass_do', '\t}');
 	}
 
-	push(lines, '\tchain lan_proxy {');
-	if (hasGlobal || info.fakeIp4 || info.fakeIp6) {
-		push(lines, '\t\tudp dport { 67, 68, 546, 547 } return');
+	const hasAnyPort = hasGlobal || info.fakeIp4 != '' || info.fakeIp6 != '';
+	push(lines,
+		'\tchain lan_proxy {',
+		'\t\tudp dport { 67, 68, 546, 547 } return'
+	);
+	if (hasAnyPort) {
 		if (length(gcl.macs)) push(lines, '\t\tether saddr @global_mac goto bypass_global');
 		if (length(gcl.ip4s)) push(lines, '\t\tip saddr @global_ip4 goto bypass_global');
 		if (length(gcl.ip6s)) push(lines, '\t\tip6 saddr @global_ip6 goto bypass_global');
@@ -1305,11 +1309,7 @@ function cmdFirewall(src, dst) {
 		if (info.fakeIp6) push(lines, '\t\tip6 daddr ' + info.fakeIp6 + ' goto bypass');
 		push(lines, '\t\tth dport @ports goto bypass');
 	} else {
-		push(lines,
-			'\t\tth dport != @ports return',
-			'\t\tudp dport { 67, 68, 546, 547 } return',
-			'\t\tgoto bypass'
-		);
+		push(lines, '\t\tgoto bypass');
 	}
 	push(lines,
 		'\t}',
@@ -1322,6 +1322,8 @@ function cmdFirewall(src, dst) {
 		'\t\tiifname != { ' + lanDevExpr + ' } return',
 		'\t\tmeta l4proto != { tcp, udp } return'
 	);
+	if (!hasAnyPort)
+		push(lines, '\t\tth dport != @ports return');
 	if (info.proxyMode == 'tproxy')
 		push(lines, '\t\tmeta l4proto tcp socket transparent 1 socket wildcard 0 meta mark set meta mark | ' + tunMark + ' accept');
 	push(lines,
