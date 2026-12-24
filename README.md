@@ -54,7 +54,7 @@ It pairs **clean multi-node & subscription management** with **non-intrusive raw
 ```text
 .
 ├── luci-app-mimogate/   # MimoGate LuCI app (depends on luci-base, luci-app-firewall, mihomo, ip-full, kmod-tun, kmod-nft-tproxy, kmod-nft-socket, firewall4, ca-bundle)
-└── mihomo-meta/         # OpenWrt package for Mihomo core (MetaCubeX/mihomo, built with with_gvisor)
+└── mihomo-meta/         # OpenWrt package for Mihomo core (MetaCubeX/mihomo, without gVisor)
 ```
 
 ---

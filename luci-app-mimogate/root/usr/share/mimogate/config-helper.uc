@@ -1005,6 +1005,8 @@ function cmdPrepare(src, dst, opts) {
 			'tproxy-port: 0',
 			'tun:',
 			'  enable: true',
+			'  stack: mips',
+			'  congestion-controller: bbr',
 			'  device: ' + tunDev,
 			'  gso: true',
 			'  gso-max-size: 65536',
