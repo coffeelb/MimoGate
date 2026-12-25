@@ -216,7 +216,7 @@ msgid "Mihomo log"
 msgstr "Mihomo 日志"
 
 msgid "Refresh every %d seconds."
-msgstr "每 %d 秒刷新一次。"
+msgstr "每 %d 秒刷新"
 
 msgid "Invalid test target."
 msgstr "无效的测试目标。"
