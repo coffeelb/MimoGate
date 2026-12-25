@@ -136,7 +136,7 @@ return view.extend({
 	render(statusRes) {
 		let savedLevel = statusRes?.ok && statusRes.log_level ? statusRes.log_level : 'warning';
 
-		const createLogPanel = (meta, extraActions) => {
+		const createLogPanel = (meta, extraActions, showRefreshHint = false) => {
 			let pending = null;
 			const errorEl = E('p', { 'class': 'mimogate-log-error', 'role': 'status' });
 			const logEl = E('pre', { 'class': 'mimogate-log-view' });
@@ -202,7 +202,9 @@ return view.extend({
 					]),
 					E('div', { 'class': 'cbi-section-node', 'style': 'padding: 1em' }, [
 						errorEl,
-						logEl
+						logEl,
+						showRefreshHint ? E('div', { 'style': 'margin-top: 6px; text-align: right' },
+							E('small', {}, _('Refresh every %d seconds.').format(POLL_INTERVAL))) : ''
 					])
 				])
 			};
@@ -253,7 +255,7 @@ return view.extend({
 		}, [
 			E('span', { 'class': 'mimogate-log-level-label' }, _('Log level')),
 			levelSelect
-		]);
+		], true);
 
 		const syncLogs = (forceBottom = false) => Promise.all([
 			mimogatePanel.sync(forceBottom),
@@ -306,9 +308,7 @@ return view.extend({
 				])
 			]),
 			mimogatePanel.el,
-			mihomoPanel.el,
-			E('div', { 'style': 'margin-top: 6px; text-align: right' },
-				E('small', {}, _('Refresh every %d seconds.').format(POLL_INTERVAL)))
+			mihomoPanel.el
 		]);
 	}
 });
