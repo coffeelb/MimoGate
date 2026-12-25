@@ -86,6 +86,29 @@ html[data-darkmode="true"] .mimogate-log-level-label {
 .mimogate-log-error:empty {
 	display: none;
 }
+.mimogate-log-view {
+	width: 100%;
+	margin: 0;
+	padding: 12px 14px;
+	min-height: 44px;
+	max-height: 280px;
+	overflow: auto;
+	border: none;
+	border-radius: 6px;
+	box-shadow: none;
+	box-sizing: border-box;
+	background: #f5f5f5;
+	color: #404040;
+	font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "PingFang SC", "Microsoft YaHei", sans-serif;
+	font-size: 13px;
+	line-height: 1.55;
+	white-space: pre;
+	word-break: normal;
+}
+html[data-darkmode="true"] .mimogate-log-view {
+	background: rgba(255, 255, 255, .06);
+	color: #d1d5db;
+}
 `;
 
 async function readLogFile(path) {
@@ -116,23 +139,17 @@ return view.extend({
 		const createLogPanel = (meta, extraActions) => {
 			let pending = null;
 			const errorEl = E('p', { 'class': 'mimogate-log-error', 'role': 'status' });
-			const textareaEl = E('textarea', {
-				'class': 'cbi-input-textarea',
-				'readonly': 'readonly',
-				'wrap': 'off',
-				'rows': 12,
-				'style': 'width:100%; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:12px; line-height:1.45'
-			});
+			const logEl = E('pre', { 'class': 'mimogate-log-view' });
 
 			const renderText = (text, forceBottom) => {
 				const nextText = text || _('No log entries yet.');
-				if (!forceBottom && textareaEl.value === nextText)
+				if (!forceBottom && logEl.textContent === nextText)
 					return;
 
-				const atBottom = forceBottom || (textareaEl.scrollHeight - textareaEl.scrollTop - textareaEl.clientHeight < 20);
-				textareaEl.value = nextText;
+				const atBottom = forceBottom || (logEl.scrollHeight - logEl.scrollTop - logEl.clientHeight < 20);
+				logEl.textContent = nextText;
 				if (atBottom)
-					textareaEl.scrollTop = textareaEl.scrollHeight;
+					logEl.scrollTop = logEl.scrollHeight;
 			};
 
 			const sync = (forceBottom = false) => {
@@ -147,7 +164,7 @@ return view.extend({
 				}).catch(error => {
 					if (pending === request) {
 						const message = _('Unable to read the log.');
-						textareaEl.value = '';
+						logEl.textContent = '';
 						dom.content(errorEl, error.message ? message + ' ' + error.message : message);
 					}
 				}).finally(() => {
@@ -185,7 +202,7 @@ return view.extend({
 					]),
 					E('div', { 'class': 'cbi-section-node', 'style': 'padding: 1em' }, [
 						errorEl,
-						textareaEl
+						logEl
 					])
 				])
 			};
