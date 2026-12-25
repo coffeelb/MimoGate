@@ -159,9 +159,9 @@ return view.extend({
 				E('span', { 'class': 'mimogate-dot ' + cls }),
 				E('span', { 'class': 'mimogate-text ' + cls }, text)
 			]);
-			dom.content(barPanelEl, E('span', {
-				'class': 'mimogate-text ' + (st.panel_enabled ? 'success' : 'muted')
-			}, st.panel_enabled ? _('Enabled') : _('Disabled')));
+			dom.content(barPanelEl, st.panel_enabled
+				? _('Enabled')
+				: E('span', { 'class': 'mimogate-text muted' }, _('Disabled')));
 			const cnTime = st.cn_cached && st.cn_mtime ? formatMtime(st.cn_mtime) : '';
 			const bundledLabel = st.cn_bundled_date
 				? '%s · %s'.format(_('Bundled'), st.cn_bundled_date)
