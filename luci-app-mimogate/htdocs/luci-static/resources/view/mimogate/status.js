@@ -63,19 +63,15 @@ const STATUS_CSS = `
 html[data-darkmode="true"] .mimogate-conn-status.success { color: #4ade80; background: rgba(74, 222, 128, .15); }
 html[data-darkmode="true"] .mimogate-conn-status.danger { color: #f87171; background: rgba(248, 113, 113, .15); }
 html[data-darkmode="true"] .mimogate-conn-status.muted { color: #9ca3af; background: rgba(156, 163, 175, .15); }
-.mimogate-log-header,
-.mimogate-log-toolbar {
+.mimogate-log-header {
 	display: flex;
 	align-items: center;
 	flex-wrap: wrap;
 	gap: 8px;
 }
-.mimogate-log-toolbar {
-	font-size: 1rem;
-	font-weight: normal;
-}
 .mimogate-log-level-label {
 	font-size: 12px;
+	font-weight: normal;
 	color: #6b7280;
 }
 html[data-darkmode="true"] .mimogate-log-level-label {
@@ -173,14 +169,13 @@ return view.extend({
 				})
 			}, _('Clear log'));
 
-			const actions = [ ...(extraActions || []), clearBtn ];
-
 			return {
 				sync,
 				el: E('div', { 'class': 'cbi-section' }, [
 					E('h3', { 'class': 'mimogate-log-header' }, [
 						meta.label,
-						E('span', { 'class': 'mimogate-log-toolbar' }, actions)
+						...(extraActions || []),
+						clearBtn
 					]),
 					E('div', { 'class': 'cbi-section-node', 'style': 'padding: 10px' }, [
 						errorEl,
