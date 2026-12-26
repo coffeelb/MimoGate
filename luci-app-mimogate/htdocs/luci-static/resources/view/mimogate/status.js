@@ -52,12 +52,10 @@ const STATUS_CSS = `
 	gap: 8px;
 }
 .mimogate-conn-status {
-	display: inline-block;
 	padding: 2px 10px;
 	border-radius: 999px;
 	font-size: 12px;
 	font-weight: 600;
-	vertical-align: middle;
 }
 .mimogate-conn-status.success { color: #15803d; background: rgba(22, 163, 74, .12); }
 .mimogate-conn-status.danger { color: #b91c1c; background: rgba(220, 38, 38, .12); }
@@ -87,27 +85,11 @@ html[data-darkmode="true"] .mimogate-log-level-label {
 	display: none;
 }
 .mimogate-log-view {
-	width: 100%;
 	margin: 0;
-	padding: 12px 14px;
-	min-height: 44px;
+	padding: .5rem;
 	max-height: 280px;
 	overflow: auto;
-	border: none;
-	border-radius: 6px;
-	box-shadow: none;
-	box-sizing: border-box;
-	background: #f5f5f5;
-	color: #404040;
-	font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "PingFang SC", "Microsoft YaHei", sans-serif;
-	font-size: 13px;
-	line-height: 1.55;
-	white-space: pre;
-	word-break: normal;
-}
-html[data-darkmode="true"] .mimogate-log-view {
-	background: rgba(255, 255, 255, .06);
-	color: #d1d5db;
+	word-break: break-all;
 }
 `;
 
@@ -200,7 +182,7 @@ return view.extend({
 						meta.label,
 						E('span', { 'class': 'mimogate-log-toolbar' }, actions)
 					]),
-					E('div', { 'class': 'cbi-section-node', 'style': 'padding: 1em' }, [
+					E('div', { 'class': 'cbi-section-node', 'style': 'padding: 10px' }, [
 						errorEl,
 						logEl,
 						showRefreshHint ? E('div', { 'style': 'margin-top: 6px; text-align: right' },
