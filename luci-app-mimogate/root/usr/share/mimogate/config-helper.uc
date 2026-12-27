@@ -856,7 +856,7 @@ function cmdPrepare(src, dst, opts) {
 	const cfgOpt = (k, def) => ov?.[k] ?? uci.get('mimogate', 'config', k) ?? def;
 	const checkSkeleton = !!opts?.skeleton;
 
-	const inboundMode = lc(trim('' + cfgOpt('inbound_mode', 'tproxy')));
+	const inboundMode = lc(trim('' + cfgOpt('inbound_mode', 'tun')));
 	if (inboundMode != 'tproxy' && inboundMode != 'tun')
 		fail('Inbound mode must be "tproxy" or "tun".');
 

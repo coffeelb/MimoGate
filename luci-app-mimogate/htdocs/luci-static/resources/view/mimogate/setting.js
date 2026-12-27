@@ -233,9 +233,9 @@ return view.extend({
 
 		o = s.taboption('general', form.ListValue, 'inbound_mode', _('Inbound mode'),
 			_('Select transparent proxy inbound mode.'));
-		o.value('tproxy', 'TProxy');
 		o.value('tun', 'TUN');
-		o.default = 'tproxy';
+		o.value('tproxy', 'TProxy');
+		o.default = 'tun';
 		o.rmempty = false;
 
 		const parsePortSpec = p => {
@@ -368,7 +368,7 @@ return view.extend({
 				if (!hasEnabled)
 					throw new Error(_('Enable at least one proxy node or subscription on the Node management page first.'));
 				const payload = JSON.stringify({
-					inbound_mode: uci.get('mimogate', 'config', 'inbound_mode') || 'tproxy',
+					inbound_mode: uci.get('mimogate', 'config', 'inbound_mode') || 'tun',
 					panel_enabled: uci.get('mimogate', 'config', 'panel_enabled') || '0',
 					panel_port: uci.get('mimogate', 'config', 'panel_port') || '9090',
 					panel_secret: uci.get('mimogate', 'config', 'panel_secret') || '',

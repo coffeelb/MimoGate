@@ -3,6 +3,10 @@ ipv6: true
 find-process-mode: off
 tcp-concurrent: true
 
+experimental:
+  quic-go-disable-ecn: false
+  quic-go-disable-gso: false
+
 dns:
   enable: true
   listen: 127.0.0.1:1053

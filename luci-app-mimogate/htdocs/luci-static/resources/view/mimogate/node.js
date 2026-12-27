@@ -848,7 +848,7 @@ return view.extend({
 				throw new Error(_('No enabled proxy nodes or subscriptions. Enable at least one on the Node management page.'));
 
 			const cfgBase = {
-				inbound_mode: uci.get('mimogate', 'config', 'inbound_mode') || 'tproxy',
+				inbound_mode: uci.get('mimogate', 'config', 'inbound_mode') || 'tun',
 				panel_enabled: uci.get('mimogate', 'config', 'panel_enabled') || '0',
 				panel_port: uci.get('mimogate', 'config', 'panel_port') || '9090',
 				panel_secret: uci.get('mimogate', 'config', 'panel_secret') || '',
