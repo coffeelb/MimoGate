@@ -94,7 +94,7 @@ cleanup_tun() {
 }
 
 rollback_start() {
-	rm -f "$RUNTIME_CONFIG" "$RUN_DIR/.mimogate.yaml.tmp" "$RUN_DIR/mimogate.nft" "$RUN_DIR/mimogate.dnsmasq.tmp"
+	rm -f "$RUNTIME_CONFIG" "$RUN_DIR"/.mimogate.yaml.* "$RUN_DIR/mimogate.nft" "$RUN_DIR/mimogate.dnsmasq.tmp"
 	clear_routing
 	[ "${PROXY_MODE:-}" != tun ] || cleanup_tun
 	fail_start "$1"
@@ -161,7 +161,7 @@ start_service() {
 		return 1
 	fi
 
-	local check_out tmp_config="$RUN_DIR/.mimogate.yaml.tmp"
+	local check_out tmp_config="$RUN_DIR/.mimogate.yaml.$$"
 	if ! TUN_DEVICE="$TUN_DEVICE" CORE_MARK="$((CORE_MARK))" \
 		ucode "$CONFIG_HELPER" prepare "$src_config" "$tmp_config" 2>>"$LOG_FILE" ||
 		! chmod 0600 "$tmp_config"; then
@@ -292,16 +292,23 @@ start_service() {
 }
 
 stop_service() {
-	rm -f "$RUNTIME_CONFIG" "$RUN_DIR/.mimogate.yaml.tmp" "$RUN_DIR/mimogate.nft" "$RUN_DIR/mimogate.dnsmasq.tmp"
+	local was_running=0
+	[ -s "$RUNTIME_CONFIG" ] && was_running=1
+	rm -f "$RUNTIME_CONFIG" "$RUN_DIR"/.mimogate.yaml.* "$RUN_DIR/mimogate.nft" "$RUN_DIR/mimogate.dnsmasq.tmp"
 	clear_routing
 	case "${action:-}" in
 		restart|reload) ;;
 		*) restore_dnsmasq "$(dnsmasq_conf)" ;;
 	esac
-	if [ "${action:-}" = stop ]; then
-		log 'Service stopped.'
-		clear_mihomo_log
-	fi
+	case "${action:-}" in
+		stop)
+			log 'Service stopped.'
+			clear_mihomo_log
+			;;
+		restart)
+			[ "$was_running" = 1 ] && log 'Restarting service...'
+			;;
+	esac
 }
 
 service_started() {

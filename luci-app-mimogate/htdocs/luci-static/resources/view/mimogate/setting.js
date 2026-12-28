@@ -315,8 +315,17 @@ return view.extend({
 			o.value(dev, label);
 		}
 		if (!seenDevs.size) {
+			seenDevs.add('br-lan');
 			o.value('br-lan', 'br-lan (lan)');
 			o.default = 'br-lan';
+		}
+		const savedLan = uci.get('mimogate', 'config', 'listen_interfaces');
+		for (const raw of Array.isArray(savedLan) ? savedLan : (savedLan ? String(savedLan).split(/[\s,]+/) : [])) {
+			const dev = String(raw || '').trim();
+			if (dev && !seenDevs.has(dev)) {
+				seenDevs.add(dev);
+				o.value(dev, dev);
+			}
 		}
 		o.optional = false;
 		o.rmempty = false;
