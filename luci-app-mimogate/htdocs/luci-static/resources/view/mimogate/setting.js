@@ -22,18 +22,14 @@ const updateCn = rpc.declare({ object: 'mimogate', method: 'update_cn', reject: 
 const checkNodes = rpc.declare({ object: 'mimogate', method: 'check_nodes', params: [ 'payload' ], reject: true });
 
 const STATUS_CSS = `
-.mimogate-status-bar { display: flex; flex-wrap: wrap; gap: 8px 40px; padding: 10px 0; }
-.mimogate-status-bar .k { font-size: 12px; color: #6b7280; }
-.mimogate-status-bar .v { font-size: 14px; font-weight: bold; margin-top: 2px; }
-html[data-darkmode="true"] .mimogate-status-bar .k,
-html[data-darkmode="true"] .mimogate-text.muted { color: #9ca3af; }
-.mimogate-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; }
-.mimogate-dot.success { background: #16a34a; }
-.mimogate-dot.danger { background: #dc2626; }
-.mimogate-dot.muted { background: #9ca3af; }
-.mimogate-text.success { color: #16a34a; }
-.mimogate-text.danger { color: #dc2626; }
-.mimogate-text.muted { color: #6b7280; }
+.mg-bar { display: flex; flex-wrap: wrap; gap: 8px 40px; padding: 10px 0; }
+.mg-bar .k { font-size: 12px; opacity: .65; }
+.mg-bar .v { font-size: 14px; font-weight: bold; margin-top: 2px; }
+.mg-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; background: currentColor; }
+.mg-ok { color: #16a34a; }
+.mg-err { color: #dc2626; }
+.mg-muted { opacity: .6; }
+.mg-warns:empty { display: none; }
 `;
 
 function formatMtime(epoch) {
@@ -127,6 +123,7 @@ return view.extend({
 		const barPanelEl = E('div', { 'class': 'v' }, '—');
 		const barCnEl = E('div', { 'class': 'v' }, '—');
 		const barVerEl = E('div', { 'class': 'v' }, verRes?.ok ? shortVersion(verRes.version) : _('Unknown'));
+		const warnEl = E('div', { 'class': 'alert-message warning mg-warns' });
 		let cnStateText = '—';
 		let cnStateEl = null;
 		let cnUpdateBtn = null;
@@ -137,6 +134,9 @@ return view.extend({
 				dom.content(cnStateEl, text);
 		};
 
+		const badge = (cls, text, dot = true) => E('span', { 'class': cls },
+			dot ? [ E('span', { 'class': 'mg-dot' }), text ] : text);
+
 		const statusItem = (label, valEl) => E('div', {}, [
 			E('div', { 'class': 'k' }, label),
 			valEl
@@ -144,30 +144,26 @@ return view.extend({
 
 		const renderStatus = (st) => {
 			if (st == null) {
-				dom.content(barStateEl, [
-					E('span', { 'class': 'mimogate-dot muted' }),
-					E('span', { 'class': 'mimogate-text muted' }, _('Unknown'))
-				]);
+				dom.content(barStateEl, badge('mg-muted', _('Unknown')));
 				dom.content(barPanelEl, '—');
 				dom.content(barCnEl, '—');
 				setCnState('—');
+				dom.content(warnEl, '');
 				return;
 			}
-			const cls = st.running ? 'success' : 'danger';
-			const text = st.running ? _('Running') : _('Stopped');
-			dom.content(barStateEl, [
-				E('span', { 'class': 'mimogate-dot ' + cls }),
-				E('span', { 'class': 'mimogate-text ' + cls }, text)
-			]);
-			dom.content(barPanelEl, st.panel_enabled
-				? _('Enabled')
-				: E('span', { 'class': 'mimogate-text muted' }, _('Disabled')));
+			dom.content(barStateEl, badge(st.running ? 'mg-ok' : 'mg-err', st.running ? _('Running') : _('Stopped')));
+			dom.content(barPanelEl, st.panel_enabled ? _('Enabled') : badge('mg-muted', _('Disabled'), false));
 			const cnTime = st.cn_cached && st.cn_mtime ? formatMtime(st.cn_mtime) : '';
 			const bundledLabel = st.cn_bundled_date
 				? '%s · %s'.format(_('Bundled'), st.cn_bundled_date)
 				: _('Bundled snapshot');
 			dom.content(barCnEl, cnTime ? '%s · %s'.format(_('Cached'), cnTime.slice(5)) : bundledLabel);
 			setCnState(cnTime ? '%s · %s'.format(_('Cached'), cnTime) : bundledLabel);
+
+			const warnings = [];
+			if (st.core_installed === false)
+				warnings.push(_('Mihomo executable was not found at /usr/bin/mihomo.'));
+			dom.content(warnEl, warnings.map(msg => E('p', {}, msg)));
 		};
 
 		const syncStatus = () => L.resolveDefault(getStatus(), null).then(st => renderStatus(st?.ok ? st : null));
@@ -210,12 +206,13 @@ return view.extend({
 		const statusSection = E('div', { 'class': 'cbi-section' }, [
 			E('style', [ STATUS_CSS ]),
 			E('div', { 'class': 'cbi-section-node' }, [
-				E('div', { 'class': 'mimogate-status-bar' }, [
+				E('div', { 'class': 'mg-bar' }, [
 					statusItem(_('Running status'), barStateEl),
 					statusItem(_('Panel'), barPanelEl),
 					statusItem(_('Mainland China IP'), barCnEl),
 					statusItem(_('Mihomo version'), barVerEl)
-				])
+				]),
+				warnEl
 			])
 		]);
 		const bar = m.section(form.NamedSection, '_status');
@@ -282,7 +279,9 @@ return view.extend({
 		o.depends('panel_enabled', '1');
 		o.onclick = function(ev, section_id) {
 			const port = (this.section.formvalue(section_id, 'panel_port') || '9090').trim();
-			window.open('http://' + location.hostname + ':' + port + '/ui/');
+			const host = location.hostname.includes(':') && !location.hostname.startsWith('[')
+				? '[' + location.hostname + ']' : location.hostname;
+			window.open('http://' + host + ':' + port + '/ui/');
 		};
 
 		o = s.taboption('general', form.Flag, 'ipv6_support', _('IPv6 support'),
@@ -314,6 +313,10 @@ return view.extend({
 			if (name === 'lan')
 				o.default = dev;
 			o.value(dev, label);
+		}
+		if (!seenDevs.size) {
+			o.value('br-lan', 'br-lan (lan)');
+			o.default = 'br-lan';
 		}
 		o.optional = false;
 		o.rmempty = false;
@@ -373,6 +376,12 @@ return view.extend({
 					panel_port: uci.get('mimogate', 'config', 'panel_port') || '9090',
 					panel_secret: uci.get('mimogate', 'config', 'panel_secret') || '',
 					log_level: uci.get('mimogate', 'config', 'log_level') || 'warning',
+					ipv6_support: uci.get('mimogate', 'config', 'ipv6_support') ?? '1',
+					acl_mode: uci.get('mimogate', 'config', 'acl_mode') || 'all',
+					acl_mac: uci.get('mimogate', 'config', 'acl_mac') || [],
+					acl_ipv4: uci.get('mimogate', 'config', 'acl_ipv4') || [],
+					acl_ipv6: uci.get('mimogate', 'config', 'acl_ipv6') || [],
+					global_clients: uci.get('mimogate', 'config', 'global_clients') || [],
 					nodes,
 					subscriptions: subs
 				});

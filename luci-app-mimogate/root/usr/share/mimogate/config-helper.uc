@@ -189,7 +189,10 @@ function requireServer(val, label) {
 }
 
 function parseNodePort(val, label) {
-	const p = int(val ?? 0);
+	const raw = trim('' + (val ?? ''));
+	if (!match(raw, /^[0-9]+$/))
+		fail((label || 'Node') + ': server port must be between 1 and 65535.');
+	const p = int(raw);
 	if (p < 1 || p > 65535)
 		fail((label || 'Node') + ': server port must be between 1 and 65535.');
 	return p;
@@ -369,7 +372,9 @@ function compileNode(node) {
 		const down = int(node.down_mbps ?? 0);
 		if (up > 0) ob.up = sprintf('%d Mbps', up);
 		if (down > 0) ob.down = sprintf('%d Mbps', down);
-		if (node.obfs_type == 'salamander' && nonEmpty(node.obfs_password)) {
+		if (node.obfs_type == 'salamander') {
+			if (!nonEmpty(node.obfs_password))
+				fail(label + ': obfuscation password is required for Salamander.');
 			ob.obfs = 'salamander';
 			ob['obfs-password'] = '' + node.obfs_password;
 		}
@@ -404,8 +409,12 @@ function compileNode(node) {
 				ob.servername = trim('' + node.tls_sni);
 			ob['client-fingerprint'] = trim('' + (node.utls_fingerprint ?? '')) || 'chrome';
 			const rOpts = { 'public-key': pk };
-			if (nonEmpty(node.reality_short_id))
-				rOpts['short-id'] = trim('' + node.reality_short_id);
+			if (nonEmpty(node.reality_short_id)) {
+				const sid = trim('' + node.reality_short_id);
+				if (length(sid) > 16 || (length(sid) % 2) != 0 || !match(sid, /^[0-9a-fA-F]*$/))
+					fail(label + ': Reality Short ID must be even-length hex (at most 16 chars).');
+				rOpts['short-id'] = sid;
+			}
 			if (node.reality_support_x25519mlkem768 != '0')
 				rOpts['support-x25519mlkem768'] = true;
 			ob['reality-opts'] = rOpts;
@@ -505,6 +514,8 @@ function compileSubscription(sub, nodeNameMap) {
 	const name = trim('' + (sub.name ?? ''));
 	if (!match(name, /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/))
 		fail((name || 'Subscription') + ': name must start with a letter/digit and contain only letters, digits, "_" or "-".');
+	if (index(RESERVED_NAMES, lc(name)) >= 0)
+		fail(name + ': reserved name cannot be used for a subscription.');
 	const url = trim('' + (sub.url ?? ''));
 	if (!match(lc(url), /^https?:\/\/[^ \t\r\n]+$/) || match(lc(url), /^https?:\/\/example\.com(\/|$)/))
 		fail(name + ': enter a valid HTTP(S) subscription URL.');
@@ -534,6 +545,12 @@ function compileSubscription(sub, nodeNameMap) {
 			lazy: true
 		}
 	};
+	if (nonEmpty(sub.ua)) {
+		const ua = trim('' + sub.ua);
+		if (index(ua, '\n') >= 0 || index(ua, '\r') >= 0)
+			fail(name + ': User-Agent cannot contain newlines.');
+		provider.header = { 'User-Agent': [ ua ] };
+	}
 	if (nonEmpty(sub.filter))
 		provider.filter = trim('' + sub.filter);
 	if (nonEmpty(sub.exclude_filter))
@@ -755,12 +772,13 @@ function inspectFields(path) {
 	return { proxyMode, tproxyPort, yamlIpv6, dnsPort, fakeIp4, fakeIp6, proxyTarget, hasProxyGroups, hasProfile };
 }
 
-function parseClientSets(uci, opts) {
+function parseClientSets(uci, ov, opts) {
 	const macs = [];
 	const ip4s = [];
 	const ip6s = [];
 	for (let opt in opts) {
-		for (let raw in splitTokens(uci.get('mimogate', 'config', opt))) {
+		const val = (ov != null && exists(ov, opt)) ? ov[opt] : uci.get('mimogate', 'config', opt);
+		for (let raw in splitTokens(val)) {
 			const item = lc(raw);
 			const v4 = parseIp4Cidr(item);
 			const v6 = v4 == null ? parseIp6Cidr(item) : null;
@@ -853,7 +871,7 @@ function cmdPrepare(src, dst, opts) {
 	const info = inspectFields(src);
 	const uci = cursor();
 	const ov = loadOverrides(opts?.override);
-	const cfgOpt = (k, def) => ov?.[k] ?? uci.get('mimogate', 'config', k) ?? def;
+	const cfgOpt = (k, def) => (ov != null && exists(ov, k)) ? ov[k] : (uci.get('mimogate', 'config', k) ?? def);
 	const checkSkeleton = !!opts?.skeleton;
 
 	const inboundMode = lc(trim('' + cfgOpt('inbound_mode', 'tun')));
@@ -866,7 +884,25 @@ function cmdPrepare(src, dst, opts) {
 
 	const sources = collectSources(uci, ov, checkSkeleton);
 
-	const gcl = parseClientSets(uci, [ 'global_clients' ]);
+	let aclMode = lc(trim('' + cfgOpt('acl_mode', 'all')));
+	if (index([ 'all', 'bypass', 'proxy' ], aclMode) < 0)
+		aclMode = 'all';
+
+	const ipv6Support = cfgOpt('ipv6_support', '1') != '0';
+	const gcl = parseClientSets(uci, ov, [ 'global_clients' ]);
+	if (aclMode == 'bypass') {
+		const aclOpts = ipv6Support ? [ 'acl_mac', 'acl_ipv4', 'acl_ipv6' ] : [ 'acl_mac', 'acl_ipv4' ];
+		const acl = parseClientSets(uci, ov, aclOpts);
+		const blocked = {};
+		for (let x in acl.macs) blocked[x] = true;
+		for (let x in acl.ip4s) blocked[x] = true;
+		for (let x in acl.ip6s) blocked[x] = true;
+		for (let x in [ ...gcl.macs, ...gcl.ip4s, ...gcl.ip6s ]) {
+			if (blocked[x])
+				fail('Global proxy client conflicts with bypass list: ' + x);
+		}
+	}
+
 	const gCidrs = [ ...gcl.ip4s, ...gcl.ip6s ];
 	const injectedRules = [];
 	if (length(gCidrs) > 0) {
@@ -961,8 +997,10 @@ function cmdPrepare(src, dst, opts) {
 	const tunDev = getenv('TUN_DEVICE') || 'mimogate0';
 	const coreMark = int(getenv('CORE_MARK') || '536870912');
 	const panelEnabled = cfgOpt('panel_enabled', '0') == '1';
-	const rawPort = int(cfgOpt('panel_port', '9090'));
-	const panelPort = (rawPort >= 1 && rawPort <= 65535) ? rawPort : 9090;
+	const rawPort = trim('' + cfgOpt('panel_port', '9090'));
+	const panelPort = (match(rawPort, /^[0-9]+$/) && int(rawPort) >= 1 && int(rawPort) <= 65535) ? int(rawPort) : 0;
+	if (panelEnabled && panelPort == 0)
+		fail('Dashboard listen port must be between 1 and 65535.');
 	const panelSecret = cfgOpt('panel_secret', '');
 	const panelUrl = DEFAULT_PANEL_URL;
 	let logLevel = lc(trim('' + cfgOpt('log_level', '')));
@@ -979,8 +1017,10 @@ function cmdPrepare(src, dst, opts) {
 	}
 
 	if (panelEnabled) {
+		const dualStack = trim(fs.readfile('/proc/sys/net/ipv6/bindv6only', 16) ?? '') == '0';
+		const listenHost = dualStack ? '[::]' : '0.0.0.0';
 		push(out,
-			'external-controller: "0.0.0.0:' + panelPort + '"',
+			'external-controller: "' + listenHost + ':' + panelPort + '"',
 			'secret: ' + sprintf('%J', panelSecret),
 			'external-ui: "ui"',
 			'external-ui-url: ' + sprintf('%J', panelUrl)
@@ -1209,8 +1249,8 @@ function cmdFirewall(src, dst) {
 		aclMode = 'all';
 
 	const aclOpts = ipv6Support ? [ 'acl_mac', 'acl_ipv4', 'acl_ipv6' ] : [ 'acl_mac', 'acl_ipv4' ];
-	const acl = aclMode != 'all' ? parseClientSets(uci, aclOpts) : { macs: [], ip4s: [], ip6s: [] };
-	const gcl = parseClientSets(uci, [ 'global_clients' ]);
+	const acl = aclMode != 'all' ? parseClientSets(uci, null, aclOpts) : { macs: [], ip4s: [], ip6s: [] };
+	const gcl = parseClientSets(uci, null, [ 'global_clients' ]);
 	const hasGlobal = length(gcl.macs) > 0 || length(gcl.ip4s) > 0 || length(gcl.ip6s) > 0;
 
 	const rawDnsmasqPort = uci.get_first('dhcp', 'dnsmasq', 'port');

@@ -2,6 +2,7 @@
 
 WORKDIR=/etc/mimogate
 
+uci -q get mimogate.config >/dev/null || uci -q set mimogate.config=mimogate
 uci -q get mimogate.config.enabled >/dev/null || uci -q set mimogate.config.enabled='0'
 
 if [ -f "$WORKDIR/proxy-ports" ]; then
@@ -44,6 +45,10 @@ fi
 
 uci -q get mimogate.config.inbound_mode >/dev/null || uci -q set mimogate.config.inbound_mode='tun'
 uci -q get mimogate.config.log_level >/dev/null || uci -q set mimogate.config.log_level='warning'
+if [ -z "$(uci -q get mimogate.config.listen_interfaces)" ]; then
+	lan_dev="$(ubus call network.interface.lan status 2>/dev/null | jsonfilter -q -e '@.l3_device')"
+	uci -q add_list mimogate.config.listen_interfaces="${lan_dev:-br-lan}"
+fi
 uci -q commit mimogate
 /etc/init.d/mimogate enable 2>/dev/null
 rm -f "$WORKDIR/proxy-ports" "$WORKDIR/settings" "$WORKDIR/access-control"

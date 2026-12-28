@@ -677,3 +677,21 @@ msgstr "缺少 AnyTLS 密码。"
 
 msgid "Unsupported link scheme: %s"
 msgstr "不支持的链接协议：%s"
+
+msgid "Enable"
+msgstr "启用"
+
+msgid "Mihomo executable was not found at /usr/bin/mihomo."
+msgstr "未在 /usr/bin/mihomo 找到 Mihomo 可执行文件。"
+
+msgid "Enter even-length hex characters (2-16 chars)."
+msgstr "请输入 2-16 位偶数长度的十六进制字符。"
+
+msgid "User-Agent"
+msgstr "User-Agent"
+
+msgid "Optional HTTP User-Agent header when fetching this subscription (leave empty for Mihomo default)."
+msgstr "拉取该订阅时使用的可选 HTTP User-Agent 请求头（留空则使用 Mihomo 默认值）。"
+
+msgid "Dashboard listen port must be between 1 and 65535."
+msgstr "控制面板监听端口必须在 1 到 65535 之间。"

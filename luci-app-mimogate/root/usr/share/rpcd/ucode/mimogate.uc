@@ -103,6 +103,7 @@ function status(request) {
 			log_level: index([ 'error', 'warning', 'info', 'debug' ], logLevel) >= 0 ? logLevel : 'warning',
 			panel_enabled: uci.get('mimogate', 'config', 'panel_enabled') == '1',
 			configured: (counts.nodes + counts.subs) > 0,
+			core_installed: fs.access(core, 'x'),
 			cn_cached: !!cnStat?.size,
 			cn_mtime: cnStat?.size ? cnStat.mtime : null,
 			cn_bundled_date: readBundledCnDate()

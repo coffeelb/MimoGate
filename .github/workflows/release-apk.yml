@@ -19,7 +19,7 @@ permissions:
   contents: write
 
 env:
-  OPENWRT_VERSION: '25.12.6'
+  OPENWRT_VERSION: '25.12.7'
   OPENWRT_TARGET: 'mediatek/filogic'
 
 jobs:
@@ -47,7 +47,7 @@ jobs:
       - name: Install host prerequisites
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends zstd gawk gettext file python3-yaml
+          sudo apt-get install -y --no-install-recommends zstd gawk gettext file jq python3-yaml
 
       - name: Validate package files
         run: |
@@ -81,10 +81,10 @@ jobs:
           cd "${{ steps.sdk.outputs.dir }}"
           ./scripts/feeds update luci
           ./scripts/feeds install luci-base
-          ln -s "${GITHUB_WORKSPACE}/luci-app-mimogate" package/luci-app-mimogate
+          ln -sfn "${GITHUB_WORKSPACE}/luci-app-mimogate" package/luci-app-mimogate
           make defconfig
           make package/feeds/luci/luci-base/host/compile -j"$(nproc)" V=s
-          make -C package/luci-app-mimogate TOPDIR="$PWD" \
+          make -r -C package/luci-app-mimogate TOPDIR="$PWD" \
             CONFIG_PACKAGE_luci-app-mimogate=m \
             CONFIG_PACKAGE_luci-i18n-mimogate-zh-cn=m \
             compile V=s
@@ -94,6 +94,11 @@ jobs:
             -name "luci-app-mimogate-${{ steps.meta.outputs.version }}.apk" -o \
             -name "luci-i18n-mimogate-zh-cn-${{ steps.meta.outputs.version }}.apk" \
           \) -exec cp -v {} "${GITHUB_WORKSPACE}/dist/" \;
+
+          for apk in "${GITHUB_WORKSPACE}/dist"/*.apk; do
+            echo "=== adbdump $(basename "$apk") ==="
+            staging_dir/host/bin/apk adbdump "$apk" | head -n 35
+          done
 
           cd "${GITHUB_WORKSPACE}/dist"
           sha256sum "luci-app-mimogate-${{ steps.meta.outputs.version }}.apk" \

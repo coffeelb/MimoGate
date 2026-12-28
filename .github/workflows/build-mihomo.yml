@@ -27,7 +27,7 @@ permissions:
   contents: write
 
 env:
-  OPENWRT_VERSION: '25.12.6'
+  OPENWRT_VERSION: '25.12.7'
 
 jobs:
   build:
@@ -137,11 +137,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ steps.meta.outputs.release_tag }}
           ASSET: dist/${{ steps.meta.outputs.asset }}
+          ASSET_SHA: dist/${{ steps.meta.outputs.asset }}.sha256
         run: |
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            gh release upload "$RELEASE_TAG" "$ASSET" --clobber
+            gh release upload "$RELEASE_TAG" "$ASSET" "$ASSET_SHA" --clobber
           else
-            gh release create "$RELEASE_TAG" "$ASSET" \
+            gh release create "$RELEASE_TAG" "$ASSET" "$ASSET_SHA" \
               --target "$GITHUB_SHA" \
               --title "mihomo · OpenWrt" \
               --notes "Prebuilt Mihomo core packages for OpenWrt ${OPENWRT_VERSION}."

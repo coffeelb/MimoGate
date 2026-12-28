@@ -68,7 +68,10 @@ function safeDecodeQuery(s) {
 function splitHostPort(hostPort) {
 	const s = String(hostPort || '').trim();
 	const m = s.startsWith('[') ? s.match(/^\[([^\]]+)\]:(\d+)$/) : s.match(/^(.+):(\d+)$/);
-	return m ? { host: m[1], port: m[2] } : null;
+	if (!m) return null;
+	const port = +m[2];
+	if (!Number.isInteger(port) || port < 1 || port > 65535) return null;
+	return { host: m[1], port: String(port) };
 }
 
 function parseQuery(qs) {
@@ -102,7 +105,7 @@ function applyTransport(node, qVal) {
 function applyTls(node, qVal, allowUtls, defFp) {
 	const sni = qVal([ 'sni', 'peer', 'serverName' ]);
 	if (sni) node.tls_sni = sni;
-	if ([ '1', 'true', 'yes' ].includes(qVal([ 'allowInsecure', 'allow_insecure', 'insecure' ]).toLowerCase()))
+	if ([ '1', 'true', 'yes', 'on' ].includes(qVal([ 'allowInsecure', 'allow_insecure', 'insecure' ]).toLowerCase()))
 		node.tls_insecure = '1';
 	const alpn = qVal([ 'alpn' ]);
 	if (alpn) node.tls_alpn = alpn;
@@ -153,6 +156,9 @@ function parseShareUri(rawLine) {
 	const query = qIdx >= 0 ? parseQuery(rest.slice(qIdx + 1)) : {};
 	if (qIdx >= 0) rest = rest.slice(0, qIdx);
 
+	const qVal = (keys) => keys.map(k => query[k]).find(v => v != null && v !== '') || '';
+	const isTruthy = (v) => [ '1', 'true', 'yes', 'on' ].includes(String(v || '').toLowerCase());
+
 	if (scheme === 'ss') {
 		const atIdx = rest.lastIndexOf('@');
 		let userinfo, hpPart;
@@ -174,7 +180,7 @@ function parseShareUri(rawLine) {
 		return {
 			enabled: '1',
 			type: 'shadowsocks',
-			label: fragment || `${hp.host}:${hp.port}`,
+			label: fragment || qVal([ 'remark' ]) || `${hp.host}:${hp.port}`,
 			server: hp.host,
 			server_port: hp.port,
 			method: userinfo.slice(0, colon),
@@ -191,12 +197,10 @@ function parseShareUri(rawLine) {
 	if (!hp)
 		throw new Error(_('Invalid server address or port.'));
 
-	const qVal = (keys) => keys.map(k => query[k]).find(v => v != null && v !== '') || '';
-	const isTruthy = (v) => [ '1', 'true', 'yes' ].includes(String(v || '').toLowerCase());
 	const makeNode = (type, extra) => Object.assign({
 		enabled: '1',
 		type,
-		label: fragment || `${hp.host}:${hp.port}`,
+		label: fragment || qVal([ 'remark' ]) || `${hp.host}:${hp.port}`,
 		server: hp.host,
 		server_port: hp.port
 	}, extra);
@@ -206,12 +210,14 @@ function parseShareUri(rawLine) {
 		if (!password) throw new Error(_('Missing Hysteria2 password.'));
 		const node = makeNode('hysteria2', { password });
 		applyTls(node, qVal, false);
-		if (qVal([ 'obfs' ]).toLowerCase() === 'salamander' && qVal([ 'obfs-password' ])) {
+		if (qVal([ 'obfs' ]).toLowerCase() === 'salamander' && qVal([ 'obfs-password', 'obfs_password' ])) {
 			node.obfs_type = 'salamander';
-			node.obfs_password = qVal([ 'obfs-password' ]);
+			node.obfs_password = qVal([ 'obfs-password', 'obfs_password' ]);
 		}
 		const mport = qVal([ 'mport' ]);
 		if (mport) node.server_ports = mport.replace(/:/g, '-');
+		const mhop = qVal([ 'mhop' ]).replace(/[sS]$/, '');
+		if (/^\d+$/.test(mhop) && +mhop >= 5) node.hop_interval = mhop;
 		const up = parseMbps(qVal([ 'upmbps', 'up' ]));
 		const down = parseMbps(qVal([ 'downmbps', 'down' ]));
 		if (up) node.up_mbps = up;
@@ -269,6 +275,12 @@ function parseShareUri(rawLine) {
 		if (!password) throw new Error(_('Missing AnyTLS password.'));
 		const node = makeNode('anytls', { password });
 		applyTls(node, qVal, true);
+		const chk = qVal([ 'idle_session_check_interval' ]).replace(/[sS]$/, '');
+		const tmo = qVal([ 'idle_session_timeout' ]).replace(/[sS]$/, '');
+		const min = qVal([ 'min_idle_session' ]);
+		if (/^\d+$/.test(chk) && +chk >= 1) node.idle_session_check_interval = chk;
+		if (/^\d+$/.test(tmo) && +tmo >= 1) node.idle_session_timeout = tmo;
+		if (/^\d+$/.test(min) && +min >= 0) node.min_idle_session = min;
 		return node;
 	}
 
@@ -512,7 +524,7 @@ return view.extend({
 		addOpt(s, form.DummyValue, '_summary', _('Transport / Security'), null, { modalonly: false })
 			.textvalue = (sid) => nodeSummary(uci.get('mimogate', sid)).summary;
 
-		addOpt(s, form.Flag, 'enabled', _('Enabled'), null, {
+		addOpt(s, form.Flag, 'enabled', _('Enable'), null, {
 			modalonly: false, default: '1', rmempty: false, editable: true
 		});
 
@@ -689,9 +701,15 @@ return view.extend({
 		addOpt(s, form.Value, 'reality_public_key', _('Reality Public Key'), null, {
 			modalonly: true, rmempty: false, depends: [{ 'type': 'vless', 'security': 'reality' }]
 		});
-		addOpt(s, form.Value, 'reality_short_id', _('Reality Short ID'), null, {
+		o = addOpt(s, form.Value, 'reality_short_id', _('Reality Short ID'), null, {
 			modalonly: true, optional: true, depends: [{ 'type': 'vless', 'security': 'reality' }]
 		});
+		o.validate = (section_id, value) => {
+			if (!section_id || !String(value || '').trim()) return true;
+			const v = String(value).trim();
+			return (/^[0-9a-fA-F]{2,16}$/.test(v) && v.length % 2 === 0)
+				? true : _('Enter even-length hex characters (2-16 chars).');
+		};
 		addOpt(s, form.Flag, 'reality_support_x25519mlkem768', _('Support X25519MLKEM768'),
 			_('Required by Xray-core v26.9.8+ REALITY servers (use chrome fingerprint). Disable only for older servers.'), {
 			modalonly: true, default: '1', rmempty: false, depends: [{ 'type': 'vless', 'security': 'reality' }]
@@ -758,6 +776,8 @@ return view.extend({
 			const v = String(value || '').trim();
 			if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(v))
 				return _('Name must start with a letter/digit and contain only letters, digits, "_" or "-".');
+			if (RESERVED_NAMES.has(v.toLowerCase()))
+				return _('Reserved name cannot be used: %s').format(v);
 			for (const other of uci.sections('mimogate', 'subscription')) {
 				if (other['.name'] !== section_id && String(other.name || '').trim() === v)
 					return _('Duplicate subscription name: %s').format(v);
@@ -809,8 +829,13 @@ return view.extend({
 			return form.ListValue.prototype.load.call(this, section_id);
 		};
 
-		addOpt(sub, form.Flag, 'enabled', _('Enabled'), null, {
+		addOpt(sub, form.Flag, 'enabled', _('Enable'), null, {
 			modalonly: false, default: '1', rmempty: false, editable: true
+		});
+
+		addOpt(sub, form.Value, 'ua', _('User-Agent'),
+			_('Optional HTTP User-Agent header when fetching this subscription (leave empty for Mihomo default).'), {
+			modalonly: true, optional: true, placeholder: 'clash.meta'
 		});
 
 		addOpt(sub, form.Value, 'exclude_filter', _('Exclude filter'),

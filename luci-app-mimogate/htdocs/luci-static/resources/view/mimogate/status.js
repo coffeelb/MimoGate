@@ -39,54 +39,15 @@ const setLogLevel = rpc.declare({
 });
 
 const STATUS_CSS = `
-.mimogate-conn-bar {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: 10px 26px;
-	padding: 10px 14px 1rem;
-}
-.mimogate-conn-item {
-	display: inline-flex;
-	align-items: center;
-	gap: 8px;
-}
-.mimogate-conn-status {
-	padding: 2px 10px;
-	border-radius: 999px;
-	font-size: 12px;
-	font-weight: 600;
-}
-.mimogate-conn-status.success { color: #15803d; background: rgba(22, 163, 74, .12); }
-.mimogate-conn-status.danger { color: #b91c1c; background: rgba(220, 38, 38, .12); }
-.mimogate-conn-status.muted { color: #6b7280; background: rgba(107, 114, 128, .12); }
-html[data-darkmode="true"] .mimogate-conn-status.success { color: #4ade80; background: rgba(74, 222, 128, .15); }
-html[data-darkmode="true"] .mimogate-conn-status.danger { color: #f87171; background: rgba(248, 113, 113, .15); }
-html[data-darkmode="true"] .mimogate-conn-status.muted { color: #9ca3af; background: rgba(156, 163, 175, .15); }
-.mimogate-log-header {
-	display: flex;
-	align-items: center;
-	flex-wrap: wrap;
-	gap: 8px;
-}
-.mimogate-log-level-label {
-	font-size: 12px;
-	font-weight: normal;
-	color: #6b7280;
-}
-html[data-darkmode="true"] .mimogate-log-level-label {
-	color: #9ca3af;
-}
-.mimogate-log-error:empty {
-	display: none;
-}
-.mimogate-log-view {
-	margin: 0;
-	padding: .5rem;
-	max-height: 280px;
-	overflow: auto;
-	word-break: break-all;
-}
+.mg-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.mg-conn { gap: 10px 26px; padding: 10px 14px 1rem; }
+.mg-pill { padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; background: color-mix(in srgb, currentColor 13%, transparent); }
+.mg-ok { color: #16a34a; }
+.mg-err { color: #ef4444; }
+.mg-muted { opacity: .65; }
+.mg-label { font-size: 12px; font-weight: normal; opacity: .7; }
+.mg-err-box:empty { display: none; }
+.mg-log { margin: 0; padding: .5rem; max-height: 280px; overflow: auto; word-break: break-all; }
 `;
 
 async function readLogFile(path) {
@@ -116,8 +77,8 @@ return view.extend({
 
 		const createLogPanel = (meta, extraActions, showRefreshHint = false) => {
 			let pending = null;
-			const errorEl = E('p', { 'class': 'mimogate-log-error', 'role': 'status' });
-			const logEl = E('pre', { 'class': 'mimogate-log-view' });
+			const errorEl = E('p', { 'class': 'alert-message error mg-err-box', 'role': 'status' });
+			const logEl = E('pre', { 'class': 'mg-log' });
 
 			const renderText = (text, forceBottom) => {
 				const nextText = text || _('No log entries yet.');
@@ -172,7 +133,7 @@ return view.extend({
 			return {
 				sync,
 				el: E('div', { 'class': 'cbi-section' }, [
-					E('h3', { 'class': 'mimogate-log-header' }, [
+					E('h3', { 'class': 'mg-row' }, [
 						meta.label,
 						...(extraActions || []),
 						clearBtn
@@ -230,7 +191,7 @@ return view.extend({
 			file: MIHOMO_LOG_FILE,
 			clearAction: 'clear_mihomo_log'
 		}, [
-			E('span', { 'class': 'mimogate-log-level-label' }, _('Log level')),
+			E('span', { 'class': 'mg-label' }, _('Log level')),
 			levelSelect
 		], true);
 
@@ -240,23 +201,23 @@ return view.extend({
 		]);
 
 		const connItem = (label, site) => {
-			const statusEl = E('span', { 'class': 'mimogate-conn-status muted' }, _('unchecked'));
+			const statusEl = E('span', { 'class': 'mg-pill mg-muted' }, _('unchecked'));
 			const btn = E('button', {
 				'type': 'button',
 				'class': 'btn cbi-button cbi-button-action',
 				'click': ui.createHandlerFn(this, async () => {
 					btn.disabled = true;
-					statusEl.className = 'mimogate-conn-status muted';
+					statusEl.className = 'mg-pill mg-muted';
 					dom.content(statusEl, _('Checking...'));
 					try {
 						const res = await checkConn(site);
 						if (!res?.ok)
 							throw new Error(res?.message ? _(res.message) : _('failed'));
-						statusEl.className = 'mimogate-conn-status ' + (res.result ? 'success' : 'danger');
+						statusEl.className = 'mg-pill ' + (res.result ? 'mg-ok' : 'mg-err');
 						dom.content(statusEl, res.result ? _('passed') : _('failed'));
 					}
 					catch (e) {
-						statusEl.className = 'mimogate-conn-status danger';
+						statusEl.className = 'mg-pill mg-err';
 						dom.content(statusEl, _('failed'));
 					}
 					finally {
@@ -265,7 +226,7 @@ return view.extend({
 				})
 			}, _('Check', 'Connection check'));
 
-			return E('div', { 'class': 'mimogate-conn-item' }, [
+			return E('div', { 'class': 'mg-row' }, [
 				E('span', {}, label),
 				btn,
 				statusEl
@@ -279,7 +240,7 @@ return view.extend({
 			E('style', [ STATUS_CSS ]),
 			E('div', { 'class': 'cbi-section' }, [
 				E('h3', _('Connectivity')),
-				E('div', { 'class': 'cbi-section-node mimogate-conn-bar' }, [
+				E('div', { 'class': 'cbi-section-node mg-row mg-conn' }, [
 					connItem(_('Baidu'), 'baidu'),
 					connItem(_('Google'), 'google')
 				])
