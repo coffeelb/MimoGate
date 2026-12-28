@@ -695,3 +695,9 @@ msgstr "拉取该订阅时使用的可选 HTTP User-Agent 请求头（留空则�
 
 msgid "Dashboard listen port must be between 1 and 65535."
 msgstr "控制面板监听端口必须在 1 到 65535 之间。"
+
+msgid "Port hopping ranges must not overlap or repeat ports."
+msgstr "端口跳跃范围不能重叠或包含重复端口。"
+
+msgid "Saved and started MimoGate."
+msgstr "已保存并启动 MimoGate。"

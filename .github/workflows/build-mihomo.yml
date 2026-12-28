@@ -46,12 +46,9 @@ jobs:
         run: |
           pkg_ver=$(sed -n 's/^PKG_VERSION:=//p' mihomo-meta/Makefile)
           [ -n "$pkg_ver" ] || { echo "PKG_VERSION not found in mihomo-meta/Makefile" >&2; exit 1; }
-          release_tag="${{ inputs.release_tag }}"
-          [ -n "$release_tag" ] || release_tag="mihomo-openwrt"
           echo "version=${pkg_ver}" >> "$GITHUB_OUTPUT"
           echo "target=${{ matrix.target }}" >> "$GITHUB_OUTPUT"
           echo "arch=${{ matrix.arch }}" >> "$GITHUB_OUTPUT"
-          echo "release_tag=${release_tag}" >> "$GITHUB_OUTPUT"
           echo "asset=mihomo-meta-${pkg_ver}-${{ matrix.arch }}.apk" >> "$GITHUB_OUTPUT"
 
       - name: Install host prerequisites
@@ -131,18 +128,29 @@ jobs:
           name: mihomo-meta-${{ steps.meta.outputs.version }}-${{ steps.meta.outputs.arch }}
           path: dist/*
 
+  publish:
+    needs: build
+    if: ${{ inputs.publish_release }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
       - name: Publish to GitHub Release
-        if: ${{ inputs.publish_release }}
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ steps.meta.outputs.release_tag }}
-          ASSET: dist/${{ steps.meta.outputs.asset }}
-          ASSET_SHA: dist/${{ steps.meta.outputs.asset }}.sha256
+          INPUT_RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
-          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            gh release upload "$RELEASE_TAG" "$ASSET" "$ASSET_SHA" --clobber
+          shopt -s nullglob
+          release_tag="${INPUT_RELEASE_TAG:-mihomo-openwrt}"
+          assets=(dist/*.apk dist/*.sha256)
+          [ "${#assets[@]}" -gt 0 ] || { echo "No built artifacts found in dist/" >&2; exit 1; }
+          if gh release view "$release_tag" >/dev/null 2>&1; then
+            gh release upload "$release_tag" "${assets[@]}" --clobber
           else
-            gh release create "$RELEASE_TAG" "$ASSET" "$ASSET_SHA" \
+            gh release create "$release_tag" "${assets[@]}" \
               --target "$GITHUB_SHA" \
               --title "mihomo · OpenWrt" \
               --notes "Prebuilt Mihomo core packages for OpenWrt ${OPENWRT_VERSION}."

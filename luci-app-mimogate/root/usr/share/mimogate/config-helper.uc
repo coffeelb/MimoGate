@@ -28,12 +28,12 @@ function splitLines(text) {
 
 function unquoteYaml(s) {
 	s = replace(s, /^[ \t]+/, '');
+	let m;
+	if ((m = match(s, /^"([^"]*)"[ \t]*(#.*)?$/)))
+		return trim(m[1]);
+	if ((m = match(s, /^'([^']*)'[ \t]*(#.*)?$/)))
+		return trim(m[1]);
 	s = replace(s, /[ \t]+#.*$/, '');
-	s = replace(s, /[ \t]+$/, '');
-	if (match(s, /^".*"$/))
-		s = substr(s, 1, length(s) - 2);
-	else if (match(s, /^'.*'$/))
-		s = substr(s, 1, length(s) - 2);
 	return trim(s);
 }
 
@@ -48,7 +48,7 @@ function validIpv4(s) {
 	if (length(parts) != 4)
 		return false;
 	for (let p in parts) {
-		if (!match(p, /^[0-9]{1,3}$/) || int(p) > 255)
+		if (!match(p, /^(0|[1-9][0-9]{0,2})$/) || int(p) > 255)
 			return false;
 	}
 	return true;
@@ -57,7 +57,7 @@ function validIpv4(s) {
 function parseIp4Cidr(s) {
 	if (type(s) != 'string')
 		return null;
-	const m = match(s, /^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})(\/([0-9]{1,2}))?$/);
+	const m = match(s, /^(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})(\/(0|[1-9][0-9]?))?$/);
 	if (!m)
 		return null;
 	for (let i = 1; i <= 4; i++) {
@@ -99,6 +99,13 @@ function parseIp6Cidr(s) {
 	return lc(pref != null ? addr + '/' + pref : addr + '/128');
 }
 
+function expandIp6Key(cidr) {
+	const p = split(lc(cidr), '/'), h = split(p[0] ?? '', '::');
+	const l = length(h[0] ?? '') ? split(h[0], ':') : [], r = length(h[1] ?? '') ? split(h[1], ':') : [];
+	while (length(l) + length(r) < 8) push(l, '0');
+	return join(':', map([ ...l, ...r ], g => substr('0000' + g, -4))) + '/' + int(p[1] ?? '128');
+}
+
 function parsePortRange(tok, sep, forceRange) {
 	const m = match(tok, /^([0-9]+)([:-]([0-9]+))?$/);
 	if (!m)
@@ -106,7 +113,7 @@ function parsePortRange(tok, sep, forceRange) {
 	const a = int(m[1]), b = (m[3] != null && m[3] != '') ? int(m[3]) : a;
 	if (a < 1 || b < 1 || a > 65535 || b > 65535 || a > b)
 		return null;
-	return (forceRange || a != b) ? sprintf('%d%s%d', a, sep, b) : sprintf('%d', a);
+	return { a, b, text: (forceRange || a != b) ? sprintf('%d%s%d', a, sep, b) : sprintf('%d', a) };
 }
 
 function parseSeconds(val, minVal, label, field) {
@@ -359,10 +366,15 @@ function compileNode(node) {
 			password: '' + node.password
 		};
 		if (nonEmpty(node.server_ports)) {
-			const hops = map(splitTokens(node.server_ports), tok =>
+			const ranges = map(splitTokens(node.server_ports), tok =>
 				parsePortRange(tok, '-', false) || fail(label + ': invalid port hopping entry "' + tok + '".'));
-			if (length(hops)) {
-				ob.ports = join(',', unique(hops));
+			if (length(ranges)) {
+				const sorted = sort([ ...ranges ], (x, y) => (x.a - y.a) || (x.b - y.b));
+				for (let i = 1; i < length(sorted); i++) {
+					if (sorted[i].a <= sorted[i - 1].b)
+						fail(label + ': port hopping ranges overlap or contain duplicate ports (' + sorted[i - 1].text + ', ' + sorted[i].text + ').');
+				}
+				ob.ports = join(',', map(ranges, r => r.text));
 				const hopSec = parseSeconds(node.hop_interval, 5, label, 'hop interval');
 				if (hopSec != null)
 					ob['hop-interval'] = hopSec;
@@ -393,13 +405,18 @@ function compileNode(node) {
 		if (!length(uuid))
 			fail(label + ': UUID is required.');
 		const ob = { name: label, type: 'vless', server, port, uuid, udp: true };
-		if (nonEmpty(node.flow))
-			ob.flow = trim('' + node.flow);
+		const sec = lc(trim('' + (node.security ?? 'tls'))) || 'tls';
+		const tr = lc(trim('' + (node.transport ?? 'tcp'))) || 'tcp';
+		if (nonEmpty(node.flow)) {
+			const flow = trim('' + node.flow);
+			if (sec == 'none' || tr != 'tcp')
+				fail(label + ': VLESS flow requires TCP transport with TLS or Reality.');
+			ob.flow = flow;
+		}
 		if (nonEmpty(node.packet_encoding))
 			ob['packet-encoding'] = trim('' + node.packet_encoding);
 		applyMihomoTransport(ob, node, label);
 
-		const sec = lc(trim('' + (node.security ?? 'tls')));
 		if (sec == 'reality') {
 			const pk = trim('' + (node.reality_public_key ?? ''));
 			if (!length(pk))
@@ -788,6 +805,8 @@ function parseClientSets(uci, ov, opts) {
 				push(ip4s, v4);
 			else if (v6 != null)
 				push(ip6s, v6);
+			else
+				fail('Invalid access control entry "' + raw + '".');
 		}
 	}
 	return { macs: unique(macs), ip4s: unique(ip4s), ip6s: unique(ip6s) };
@@ -894,11 +913,10 @@ function cmdPrepare(src, dst, opts) {
 		const aclOpts = ipv6Support ? [ 'acl_mac', 'acl_ipv4', 'acl_ipv6' ] : [ 'acl_mac', 'acl_ipv4' ];
 		const acl = parseClientSets(uci, ov, aclOpts);
 		const blocked = {};
-		for (let x in acl.macs) blocked[x] = true;
-		for (let x in acl.ip4s) blocked[x] = true;
-		for (let x in acl.ip6s) blocked[x] = true;
+		for (let x in [ ...acl.macs, ...acl.ip4s ]) blocked[x] = true;
+		for (let x in acl.ip6s) blocked[expandIp6Key(x)] = true;
 		for (let x in [ ...gcl.macs, ...gcl.ip4s, ...gcl.ip6s ]) {
-			if (blocked[x])
+			if (blocked[index(x, ':') >= 0 && index(x, '/') >= 0 ? expandIp6Key(x) : x])
 				fail('Global proxy client conflicts with bypass list: ' + x);
 		}
 	}
@@ -1001,6 +1019,10 @@ function cmdPrepare(src, dst, opts) {
 	const panelPort = (match(rawPort, /^[0-9]+$/) && int(rawPort) >= 1 && int(rawPort) <= 65535) ? int(rawPort) : 0;
 	if (panelEnabled && panelPort == 0)
 		fail('Dashboard listen port must be between 1 and 65535.');
+	if (panelEnabled && info.dnsPort >= 1 && panelPort == info.dnsPort)
+		fail('Dashboard listen port cannot conflict with DNS listen port (' + info.dnsPort + ').');
+	if (panelEnabled && inboundMode == 'tproxy' && panelPort == tproxyPort)
+		fail('Dashboard listen port cannot conflict with TProxy listen port (' + tproxyPort + ').');
 	const panelSecret = cfgOpt('panel_secret', '');
 	const panelUrl = DEFAULT_PANEL_URL;
 	let logLevel = lc(trim('' + cfgOpt('log_level', '')));
@@ -1175,7 +1197,7 @@ function cmdFirewall(src, dst) {
 
 	// Ports (single ports or start-end ranges)
 	const rawPorts = uci.get('mimogate', 'config', 'ports') || trim(fs.readfile(DEFAULT_PORTS_FILE) || '');
-	const portList = unique(filter(map(splitTokens(rawPorts), p => parsePortRange(p, '-', false)), p => p != null));
+	const portList = unique(filter(map(splitTokens(rawPorts), p => parsePortRange(p, '-', false)?.text), p => p != null));
 	if (!length(portList))
 		fail('No valid proxy ports configured.');
 
@@ -1395,7 +1417,7 @@ function cmdFirewall(src, dst) {
 	const hasAclDns4 = (aclMode == 'proxy') || (aclMode == 'bypass' && (length(acl.macs) > 0 || length(acl.ip4s) > 0));
 	const hasAclDns6 = (aclMode == 'proxy') || (aclMode == 'bypass' && (length(acl.macs) > 0 || length(acl.ip6s) > 0));
 
-	if (hasAclDns4 || length(unselectedDevs) > 0) {
+	if (info.dnsPort >= 1 && (hasAclDns4 || length(unselectedDevs) > 0)) {
 		push(lines,
 			'\tchain dns_bypass {',
 			'\t\ttype nat hook prerouting priority dstnat - 5; policy accept;',
@@ -1422,7 +1444,7 @@ function cmdFirewall(src, dst) {
 		push(lines, '\t}');
 	}
 
-	if (hasAclDns6 || length(unselectedDevs) > 0) {
+	if (info.dnsPort >= 1 && (hasAclDns6 || length(unselectedDevs) > 0)) {
 		push(lines,
 			'\tchain dns_bypass6 {',
 			'\t\ttype filter hook input priority filter - 5; policy accept;',

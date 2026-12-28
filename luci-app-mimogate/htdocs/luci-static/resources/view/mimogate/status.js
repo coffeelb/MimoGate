@@ -157,6 +157,8 @@ return view.extend({
 				levelSelect.disabled = true;
 				try {
 					const res = await setLogLevel(nextLevel);
+					if (res?.saved)
+						savedLevel = res.level || nextLevel;
 					if (!res?.ok)
 						throw new Error([ res?.message ? _(res.message) : _('Unable to update log level.'), res?.detail ].filter(Boolean).join('\n'));
 					savedLevel = res.level || nextLevel;

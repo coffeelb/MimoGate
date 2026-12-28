@@ -52,7 +52,7 @@ function rpcError(res, fallback) {
 }
 
 function parseIp4Cidr(s) {
-	const m = s.match(/^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})(?:\/([0-9]{1,2}))?$/);
+	const m = s.match(/^(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})(?:\/(0|[1-9][0-9]?))?$/);
 	if (!m)
 		return null;
 	for (let i = 1; i <= 4; i++)
@@ -87,6 +87,13 @@ function parseIp6Cidr(s) {
 	if ((halves.length === 1 && groups !== 8) || (halves.length === 2 && groups >= 8))
 		return null;
 	return (pref != null ? addr + '/' + pref : addr + '/128').toLowerCase();
+}
+
+function expandIp6Key(cidr) {
+	const [ addr = '', pref = '128' ] = cidr.toLowerCase().split('/');
+	const [ l = '', r = '' ] = addr.split('::');
+	const left = l ? l.split(':') : [], right = r ? r.split(':') : [];
+	return [ ...left, ...Array(8 - left.length - right.length).fill('0'), ...right ].map(g => g.padStart(4, '0')).join(':') + '/' + +pref;
 }
 
 function filterRouterHosts(hosts, devices) {
@@ -261,7 +268,8 @@ return view.extend({
 		o.rmempty = false;
 
 		o = s.taboption('general', form.Value, 'panel_port', _('Listen port'));
-		o.datatype = 'port';
+		o.datatype = 'range(1,65535)';
+		o.default = '9090';
 		o.placeholder = '9090';
 		o.rmempty = false;
 		o.retain = true;
@@ -281,7 +289,7 @@ return view.extend({
 			const port = (this.section.formvalue(section_id, 'panel_port') || '9090').trim();
 			const host = location.hostname.includes(':') && !location.hostname.startsWith('[')
 				? '[' + location.hostname + ']' : location.hostname;
-			window.open('http://' + host + ':' + port + '/ui/');
+			window.open('http://' + host + ':' + port + '/ui/', '_blank', 'noopener,noreferrer');
 		};
 
 		o = s.taboption('general', form.Flag, 'ipv6_support', _('IPv6 support'),
@@ -365,7 +373,7 @@ return view.extend({
 		this.handleSave = (ev) => {
 			if (s.formvalue('config', 'acl_mode') === 'bypass') {
 				const arr = (f) => { const v = s.formvalue('config', f); return Array.isArray(v) ? v : v ? [v] : []; };
-				const norm = (v) => { const t = String(v || '').trim(); return parseIp4Cidr(t) || parseIp6Cidr(t) || t.toLowerCase(); };
+				const norm = (v) => { const t = String(v || '').trim(), v6 = parseIp6Cidr(t); return parseIp4Cidr(t) || (v6 ? expandIp6Key(v6) : t.toLowerCase()); };
 				const blocked = new Set([ ...arr('acl_mac'), ...arr('acl_ipv4'), ...arr('acl_ipv6') ].map(norm).filter(Boolean));
 				const conflict = arr('global_clients').find((v) => blocked.has(norm(v)));
 				if (conflict)

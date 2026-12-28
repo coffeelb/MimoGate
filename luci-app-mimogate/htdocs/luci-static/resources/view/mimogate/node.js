@@ -130,15 +130,20 @@ function parseMbps(raw) {
 function parsePortHopSpec(raw) {
 	const tokens = String(raw || '').split(/[, \t]+/).map(s => s.trim()).filter(Boolean);
 	if (!tokens.length) return [];
-	const out = [];
+	const ranges = [];
 	for (const tok of tokens) {
 		const m = tok.match(/^(\d+)(?:[:-](\d+))?$/);
 		if (!m) return null;
 		const a = +m[1], b = m[2] != null ? +m[2] : a;
 		if (a < 1 || b < 1 || a > 65535 || b > 65535 || a > b) return null;
-		out.push(a === b ? String(a) : `${a}-${b}`);
+		ranges.push({ a, b, text: a === b ? String(a) : `${a}-${b}` });
 	}
-	return out;
+	const sorted = [ ...ranges ].sort((x, y) => (x.a - y.a) || (x.b - y.b));
+	for (let i = 1; i < sorted.length; i++) {
+		if (sorted[i].a <= sorted[i - 1].b)
+			return 'overlap';
+	}
+	return ranges.map(r => r.text);
 }
 
 function parseShareUri(rawLine) {
@@ -163,9 +168,9 @@ function parseShareUri(rawLine) {
 		const atIdx = rest.lastIndexOf('@');
 		let userinfo, hpPart;
 		if (atIdx >= 0) {
-			userinfo = rest.slice(0, atIdx);
+			const dec = safeDecodeComponent(rest.slice(0, atIdx));
+			userinfo = dec.includes(':') ? dec : decodeBase64Utf8(dec);
 			hpPart = rest.slice(atIdx + 1).replace(/\/+$/, '');
-			userinfo = userinfo.includes(':') ? safeDecodeComponent(userinfo) : decodeBase64Utf8(userinfo);
 		} else {
 			const decoded = decodeBase64Utf8(rest.replace(/\/+$/, ''));
 			const dAt = decoded.lastIndexOf('@');
@@ -285,11 +290,13 @@ function parseShareUri(rawLine) {
 	}
 
 	if (scheme === 'socks' || scheme === 'socks5') {
-		let cred = userinfo;
+		let cred = safeDecodeComponent(userinfo);
 		if (cred && !cred.includes(':')) {
-			try { cred = decodeBase64Utf8(cred); } catch (e) { cred = safeDecodeComponent(cred); }
-		} else {
-			cred = safeDecodeComponent(cred);
+			try {
+				const decoded = decodeBase64Utf8(cred);
+				if (decoded.includes(':') && !/[\x00-\x1f\x7f\ufffd]/.test(decoded))
+					cred = decoded;
+			} catch (e) {}
 		}
 		const colon = cred.indexOf(':');
 		const node = makeNode('socks', {});
@@ -471,6 +478,7 @@ return view.extend({
 			if (cfg?.editable !== undefined) opt.editable = cfg.editable;
 			if (cfg?.rmempty !== undefined) opt.rmempty = cfg.rmempty;
 			if (cfg?.optional !== undefined) opt.optional = cfg.optional;
+			if (cfg?.retain !== undefined) opt.retain = cfg.retain;
 			if (cfg?.default !== undefined) opt.default = cfg.default;
 			if (cfg?.datatype) opt.datatype = cfg.datatype;
 			if (cfg?.placeholder) opt.placeholder = cfg.placeholder;
@@ -547,18 +555,21 @@ return view.extend({
 		});
 
 		addOpt(s, form.Value, 'password', _('Password'), null, {
-			modalonly: true, password: true, ucioption: 'password', rmempty: false,
+			modalonly: true, password: true, ucioption: 'password', rmempty: false, retain: true,
 			depends: [[ 'type', /^(hysteria2|trojan|shadowsocks|anytls)$/ ]]
 		});
 		addOpt(s, form.Value, 'password_opt', _('Password'), null, {
-			modalonly: true, password: true, ucioption: 'password', optional: true,
+			modalonly: true, password: true, ucioption: 'password', optional: true, retain: true,
 			depends: [[ 'type', /^(tuic|socks|http)$/ ]]
 		});
 
 		addOpt(s, form.ListValue, 'flow', _('Flow'), null, {
 			modalonly: true, default: '',
 			values: [[ '', _('None') ], [ 'xtls-rprx-vision', 'xtls-rprx-vision' ]],
-			depends: [[ 'type', 'vless' ]]
+			depends: [
+				{ 'type': 'vless', 'transport': 'tcp', 'security': 'tls' },
+				{ 'type': 'vless', 'transport': 'tcp', 'security': 'reality' }
+			]
 		});
 		addOpt(s, form.ListValue, 'packet_encoding', _('Packet encoding'), null, {
 			modalonly: true, default: '',
@@ -578,8 +589,9 @@ return view.extend({
 		});
 		o.validate = (section_id, value) => {
 			if (!section_id || !String(value || '').trim()) return true;
-			return parsePortHopSpec(value)
-				? true : _('Enter ports or ranges (1-65535) separated by ASCII commas (,).');
+			const parsed = parsePortHopSpec(value);
+			return parsed === 'overlap' ? _('Port hopping ranges must not overlap or repeat ports.')
+				: (parsed ? true : _('Enter ports or ranges (1-65535) separated by ASCII commas (,).'));
 		};
 		o = addOpt(s, form.Value, 'hop_interval', _('Hop interval (seconds)'),
 			_('Minimum 5 seconds.'), {
@@ -760,6 +772,11 @@ return view.extend({
 			const nm = uci.get('mimogate', section_id, 'name') || section_id;
 			return nm ? _('Edit subscription: %s').format(nm) : _('Subscription configuration');
 		};
+		const origSubAdd = sub.handleAdd, newSubIds = new Set();
+		sub.handleAdd = function(ev, name) {
+			if (name && !uci.get('mimogate', name)) newSubIds.add(name);
+			return origSubAdd.call(this, ev, name);
+		};
 
 		o = addOpt(sub, form.Value, 'name', _('Name'),
 			_('Provider identifier used in proxy-providers (letters, digits, "_" and "-").'), {
@@ -838,14 +855,21 @@ return view.extend({
 			modalonly: true, optional: true, placeholder: 'clash.meta'
 		});
 
-		addOpt(sub, form.Value, 'exclude_filter', _('Exclude filter'),
+		o = addOpt(sub, form.Value, 'exclude_filter', _('Exclude filter'),
 			_('Optional regular expression to exclude matching nodes (e.g. info/status entries).'), {
-			modalonly: true, optional: true, default: DEFAULT_EXCLUDE_FILTER, placeholder: DEFAULT_EXCLUDE_FILTER
+			modalonly: true, optional: true, placeholder: DEFAULT_EXCLUDE_FILTER
 		});
+		o.forcewrite = true;
+		o.load = (sid) => uci.get('mimogate', sid, 'exclude_filter') ?? (newSubIds.has(sid) ? DEFAULT_EXCLUDE_FILTER : '');
+		o.write = (sid, v) => { newSubIds.delete(sid); if (uci.get('mimogate', sid, 'exclude_filter') !== v) uci.set('mimogate', sid, 'exclude_filter', v); };
+		o.remove = (sid) => { newSubIds.delete(sid); uci.unset('mimogate', sid, 'exclude_filter'); };
 		addOpt(sub, form.Value, 'filter', _('Include filter'),
 			_('Optional regular expression to keep only matching nodes.'), {
 			modalonly: true, optional: true
 		});
+
+		const snapNodes = () => new Map(uci.sections('mimogate', 'node').map(n => [ n['.name'], JSON.stringify(Object.keys(n).filter(k => k[0] !== '.' && k !== 'enabled').sort().map(k => [ k, n[k] ])) ]));
+		const nodeSnap = snapNodes();
 
 		const validateAllSources = async () => {
 			const nodes = uci.sections('mimogate', 'node');
@@ -888,7 +912,8 @@ return view.extend({
 
 			// Also validate any newly edited disabled node alongside enabled sources
 			const changes = (await uci.changes())?.mimogate || [];
-			const changedIds = new Set(changes.map(ch => ch?.[1]).filter(Boolean));
+			const changedIds = new Set(changes.filter(ch => ch?.[1] && ch[0] !== 'order' && !((ch[0] === 'set' || ch[0] === 'remove') && ch[2] === 'enabled')).map(ch => ch[1]));
+			for (const [ sid, val ] of snapNodes()) if (nodeSnap.get(sid) !== val) changedIds.add(sid);
 			const enabledNodes = nodes.filter(n => n.enabled !== '0');
 			for (const n of nodes) {
 				if (n.enabled === '0' && changedIds.has(n['.name'])) {
@@ -909,7 +934,7 @@ return view.extend({
 		this.handleSave = () => m.save(validateAllSources);
 		this.handleSaveApply = async (ev, mode) => {
 			await this.handleSave(ev);
-			ui.changes.apply(mode == '0');
+			return ui.changes.apply(mode == '0');
 		};
 
 		return m.render();

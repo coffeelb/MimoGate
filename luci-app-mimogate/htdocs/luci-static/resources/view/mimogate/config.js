@@ -36,7 +36,7 @@ function editorText(value) {
 
 function errorText(result) {
 	const detail = typeof result?.detail === 'string' ? result.detail.trim() : '';
-	return [ result?.message ? _(result.message) : _('Request failed.'), detail ? _(detail) : '' ].filter(Boolean).join('\n');
+	return [ result?.message ? _(result.message) : _('Request failed.'), detail ].filter(Boolean).join('\n');
 }
 
 return view.extend({
@@ -133,11 +133,12 @@ return view.extend({
 				return;
 			}
 
+			let action = null;
 			try {
 				const st = await getStatus();
 				if (!st?.ok)
 					throw new Error(errorText(st));
-				const action = (st.running || st.pid) ? 'restart'
+				action = (st.running || st.pid) ? 'restart'
 					: (st.enabled && st.configured) ? 'start' : null;
 				if (action) {
 					const actionRes = await serviceAction(action);
@@ -149,7 +150,8 @@ return view.extend({
 				throw new Error(_('Saved, but the service failed to restart:') + '\n' + e.message);
 			}
 
-			showResult(true, _('Configuration changes applied.'));
+			showResult(true, action === 'start' ? _('Saved and started MimoGate.')
+				: action ? _('Configuration changes applied.') : _('Contents have been saved.'));
 		});
 
 		const reset = () => {

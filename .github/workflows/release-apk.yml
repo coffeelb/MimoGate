@@ -31,12 +31,15 @@ jobs:
 
       - name: Resolve package version and tag
         id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag }}
         run: |
           pkg_ver=$(sed -n 's/^PKG_VERSION:=//p' luci-app-mimogate/Makefile)
           pkg_rel=$(sed -n 's/^PKG_RELEASE:=//p' luci-app-mimogate/Makefile)
           version="${pkg_ver}-r${pkg_rel}"
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            tag="${{ inputs.tag }}"
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            tag="$INPUT_TAG"
             [ -n "$tag" ] || tag="v${version}"
           else
             tag="${GITHUB_REF_NAME}"
@@ -54,12 +57,14 @@ jobs:
           sh -n luci-app-mimogate/root/etc/init.d/mimogate
           sh -n luci-app-mimogate/root/etc/uci-defaults/99-mimogate-uci
           python3 -c 'import yaml; yaml.safe_load(open("luci-app-mimogate/root/usr/share/mimogate/config.default.yaml", encoding="utf-8"))'
+          python3 -c 'import glob, yaml; [yaml.safe_load(open(p, encoding="utf-8")) for p in sorted(glob.glob(".github/workflows/*.yml"))]'
           jq empty luci-app-mimogate/root/usr/share/luci/menu.d/luci-app-mimogate.json
           jq empty luci-app-mimogate/root/usr/share/rpcd/acl.d/luci-app-mimogate.json
           msgfmt -c -o /dev/null luci-app-mimogate/po/zh_Hans/mimogate.po
           for f in luci-app-mimogate/htdocs/luci-static/resources/view/mimogate/*.js; do
             node --check "$f"
           done
+          python3 -c 'import ipaddress, pathlib, re; [ipaddress.ip_network(s.rstrip(",")) for s in pathlib.Path("luci-app-mimogate/root/usr/share/mimogate/cn.nft").read_text().split() if re.match(r"^[0-9a-fA-F:.]+/[0-9]+,?$", s)]'
 
       - name: Download and verify OpenWrt SDK
         id: sdk

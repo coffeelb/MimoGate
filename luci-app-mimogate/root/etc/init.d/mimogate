@@ -102,10 +102,11 @@ rollback_start() {
 
 update_cn() (
 	umask 077
-	local tmp_dir raw staged current target_tmp=
+	local tmp_dir= raw staged current target_tmp=
 	mkdir -p -m 0700 "$RUN_DIR" || return 1
 	tmp_dir="$(mktemp -d "$RUN_DIR/.cn-upd.XXXXXX")" || return 1
-	trap 'rm -rf "$tmp_dir"; [ -z "$target_tmp" ] || rm -f "$target_tmp"' EXIT
+	trap 'rm -rf ${tmp_dir:+"$tmp_dir"} ${target_tmp:+"$target_tmp"}' EXIT
+	trap 'exit 143' INT TERM
 	raw="$tmp_dir/cn.list"
 	staged="$tmp_dir/cn.nft"
 	if ! uclient-fetch -q -T 15 -O "$raw" "$CN_URL"; then
@@ -161,11 +162,12 @@ start_service() {
 		return 1
 	fi
 
-	local check_out tmp_config="$RUN_DIR/.mimogate.yaml.$$"
-	if ! TUN_DEVICE="$TUN_DEVICE" CORE_MARK="$((CORE_MARK))" \
-		ucode "$CONFIG_HELPER" prepare "$src_config" "$tmp_config" 2>>"$LOG_FILE" ||
+	local check_out prep_err tmp_config="$RUN_DIR/.mimogate.yaml.$$"
+	if ! prep_err="$(TUN_DEVICE="$TUN_DEVICE" CORE_MARK="$((CORE_MARK))" \
+		ucode "$CONFIG_HELPER" prepare "$src_config" "$tmp_config" 2>&1)" ||
 		! chmod 0600 "$tmp_config"; then
 		rm -f "$tmp_config"
+		[ -n "$prep_err" ] && fail_start "$prep_err"
 		fail_start 'Runtime configuration check failed. Review the error above or verify settings and nodes.'
 		return 1
 	fi
@@ -331,7 +333,7 @@ reload_service() {
 	else
 		stop
 		start
-		[ "$was_running" = 1 ] && log 'Service stopped.'
+		[ "$was_running" = 1 ] && log 'Service stopped.' || true
 	fi
 }
 
