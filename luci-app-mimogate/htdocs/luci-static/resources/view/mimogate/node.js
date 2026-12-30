@@ -39,7 +39,7 @@ const SS_METHODS = [
 ];
 
 const UTLS_FPS = [ 'chrome', 'firefox', 'safari', 'ios', 'android', 'edge', '360', 'qq', 'random', 'randomized' ];
-const RESERVED_NAMES = new Set([ 'direct', 'reject', 'reject-drop', 'pass', 'compatible', 'main-out', 'auto', 'sub-auto' ]);
+const RESERVED_NAMES = new Set([ 'direct', 'reject', 'reject-drop', 'pass', 'compatible', 'main-out', 'auto', 'manual' ]);
 const DEFAULT_EXCLUDE_FILTER = '(?i)剩余|到期|官网|流量|重置|过期';
 
 function rpcError(res, fallback) {
@@ -452,7 +452,7 @@ return view.extend({
 
 		// Section 1: Custom proxy nodes
 		const s = m.section(form.GridSection, 'node', _('Custom nodes'),
-			_('Used in list order with automatic failover (drag to reorder); falls back to subscription auto if all fail. Manual node selections in the dashboard persist across restarts (select "auto" to restore).'));
+			_('Defaults to the first node (drag to reorder), or switch to another node in the dashboard with persistence. When no custom proxy-groups are written in config.yaml, custom nodes form the "manual" select group and subscriptions form the "auto" url-test group under "main-out" (only custom nodes go directly into "main-out").'));
 		s.anonymous = false;
 		s.addremove = true;
 		s.sortable = true;
@@ -761,7 +761,7 @@ return view.extend({
 
 		// Section 2: Subscriptions (proxy-providers)
 		const sub = m.section(form.GridSection, 'subscription', _('Subscriptions'),
-			_('Managed natively by Mihomo proxy-providers; fetched on start and updated on schedule.'));
+			_('Managed natively by Mihomo proxy-providers; fetched on start and updated on schedule. When no custom proxy-groups are written in config.yaml, subscriptions form the "auto" url-test group under "main-out".'));
 		sub.anonymous = false;
 		sub.addremove = true;
 		sub.sortable = true;

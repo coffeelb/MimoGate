@@ -12,7 +12,7 @@ const DEFAULT_HEALTH_URL = 'https://www.gstatic.com/generate_204';
 const CN_CACHE = '/etc/mimogate/cn.nft';
 const CN_DEFAULT = '/usr/share/mimogate/cn.nft';
 
-const RESERVED_NAMES = [ 'direct', 'reject', 'reject-drop', 'pass', 'compatible', 'main-out', 'auto', 'sub-auto' ];
+const RESERVED_NAMES = [ 'direct', 'reject', 'reject-drop', 'pass', 'compatible', 'main-out', 'auto', 'manual' ];
 
 function fail(msg) {
 	warn(msg + '\n');
@@ -1103,57 +1103,40 @@ function cmdPrepare(src, dst, opts) {
 	if (!info.hasProxyGroups) {
 		const nodeNames = map(sources.nodes, n => n.name);
 		const subNames = map(sources.subs, s => s.name);
-		const multi = (length(nodeNames) > 1 || length(subNames) > 0);
+		const nCount = length(nodeNames);
+		const sCount = length(subNames);
 		const groups = [];
-		const mainGroup = { name: 'main-out', type: 'select' };
-		const mainProxies = [];
-		if (multi)
-			push(mainProxies, 'auto');
-		for (let nm in nodeNames)
-			push(mainProxies, nm);
-		if (length(mainProxies))
-			mainGroup.proxies = mainProxies;
-		if (length(subNames))
-			mainGroup.use = subNames;
-		push(groups, mainGroup);
 
-		if (multi) {
-			if (length(nodeNames)) {
-				const fbProxies = [ ...nodeNames ];
-				if (length(subNames))
-					push(fbProxies, 'sub-auto');
+		if (nCount > 0 && sCount == 0) {
+			push(groups, {
+				name: 'main-out',
+				type: 'select',
+				proxies: nodeNames
+			});
+		} else {
+			push(groups, {
+				name: 'main-out',
+				type: 'select',
+				proxies: nCount > 0 ? [ 'manual', 'auto' ] : [ 'auto' ]
+			});
+			if (nCount > 0) {
 				push(groups, {
-					name: 'auto',
-					type: 'fallback',
-					proxies: fbProxies,
-					url: DEFAULT_HEALTH_URL,
-					interval: 300,
-					lazy: true
-				});
-				if (length(subNames)) {
-					push(groups, {
-						name: 'sub-auto',
-						type: 'url-test',
-						hidden: true,
-						use: subNames,
-						url: DEFAULT_HEALTH_URL,
-						interval: 300,
-						tolerance: 50,
-						lazy: true
-					});
-				}
-			} else {
-				push(groups, {
-					name: 'auto',
-					type: 'url-test',
-					use: subNames,
-					url: DEFAULT_HEALTH_URL,
-					interval: 300,
-					tolerance: 50,
-					lazy: true
+					name: 'manual',
+					type: 'select',
+					proxies: nodeNames
 				});
 			}
+			push(groups, {
+				name: 'auto',
+				type: 'url-test',
+				use: subNames,
+				url: DEFAULT_HEALTH_URL,
+				interval: 300,
+				tolerance: 50,
+				lazy: true
+			});
 		}
+
 		push(out, 'proxy-groups:');
 		for (let g in groups)
 			push(out, '  - ' + sprintf('%J', g));

@@ -381,14 +381,14 @@ msgstr "无效的订阅配置。"
 msgid "Custom nodes"
 msgstr "自建节点"
 
-msgid "Used in list order with automatic failover (drag to reorder); falls back to subscription auto if all fail. Manual node selections in the dashboard persist across restarts (select \"auto\" to restore)."
-msgstr "按顺序优先使用与故障转移（可拖动排序），无可用节点时自动切至订阅优选。若在面板中手动切过节点，重启后将保留该选择（选回 auto 可恢复）。"
+msgid "Defaults to the first node (drag to reorder), or switch to another node in the dashboard with persistence. When no custom proxy-groups are written in config.yaml, custom nodes form the \"manual\" select group and subscriptions form the \"auto\" url-test group under \"main-out\" (only custom nodes go directly into \"main-out\")."
+msgstr "默认使用第一个节点（可拖动排序），也可在控制面板中切换并持久化保存。若 config.yaml 中未自定义 proxy-groups，自建节点组成 manual 手动选择组、订阅组成 auto 自动测速组并挂载于 main-out 下（仅自建节点时直接放入 main-out）。"
 
 msgid "Subscriptions"
 msgstr "订阅管理"
 
-msgid "Managed natively by Mihomo proxy-providers; fetched on start and updated on schedule."
-msgstr "由 Mihomo 原生 proxy-providers 管理，启动时自动拉取并按间隔更新。"
+msgid "Managed natively by Mihomo proxy-providers; fetched on start and updated on schedule. When no custom proxy-groups are written in config.yaml, subscriptions form the \"auto\" url-test group under \"main-out\"."
+msgstr "由 Mihomo 原生 proxy-providers 管理，启动时自动拉取并按间隔更新；未自定义 proxy-groups 时自动编入 main-out 下的 auto 自动测速组。"
 
 msgid "Import share links"
 msgstr "导入分享链接"

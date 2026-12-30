@@ -102,16 +102,21 @@ rollback_start() {
 
 update_cn() (
 	umask 077
-	local tmp_dir= raw staged current target_tmp=
+	local tmp_dir= raw staged current target_tmp= err=
 	mkdir -p -m 0700 "$RUN_DIR" || return 1
 	tmp_dir="$(mktemp -d "$RUN_DIR/.cn-upd.XXXXXX")" || return 1
 	trap 'rm -rf ${tmp_dir:+"$tmp_dir"} ${target_tmp:+"$target_tmp"}' EXIT
 	trap 'exit 143' INT TERM
 	raw="$tmp_dir/cn.list"
 	staged="$tmp_dir/cn.nft"
-	if ! uclient-fetch -q -T 15 -O "$raw" "$CN_URL"; then
+	if ! uclient-fetch -T 15 -O "$raw" "$CN_URL" 2>"$tmp_dir/err"; then
+		err="$(awk '{ sub(/.*\r/, "") } NF { l=$0 } END { print l }' "$tmp_dir/err" 2>/dev/null)"
 		log 'Could not download mainland China addresses.'
 		echo 'Could not download mainland China addresses.' >&2
+		if [ -n "$err" ]; then
+			log "$err"
+			echo "$err" >&2
+		fi
 		return 1
 	fi
 	if ! ucode "$CONFIG_HELPER" build-cn-nft "$raw" "$staged" 2>/dev/null ||
