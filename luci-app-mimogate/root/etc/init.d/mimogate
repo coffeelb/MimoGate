@@ -23,16 +23,23 @@ CN_DEFAULT=/usr/share/mimogate/cn.nft
 CN_URL=https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geoip/cn.list
 
 log() {
-	mkdir -p -m 0700 "$LOG_DIR"
+	[ -d "$LOG_DIR" ] || mkdir -p -m 0700 "$LOG_DIR"
 	printf '%s [mimogate] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >> "$LOG_FILE"
 }
 
 clear_log() {
-	mkdir -p -m 0700 "$LOG_DIR" && : > "$LOG_FILE"
+	{ [ -d "$LOG_DIR" ] || mkdir -p -m 0700 "$LOG_DIR"; } && : > "$LOG_FILE"
 }
 
 clear_mihomo_log() {
-	mkdir -p -m 0700 "$LOG_DIR" && : > "$CORE_LOG_FILE"
+	{ [ -d "$LOG_DIR" ] || mkdir -p -m 0700 "$LOG_DIR"; } && : > "$CORE_LOG_FILE"
+}
+
+is_enabled() {
+	local enabled
+	config_load mimogate
+	config_get_bool enabled config enabled 0
+	[ "$enabled" = 1 ]
 }
 
 dnsmasq_conf() {
@@ -144,12 +151,9 @@ update_cn() (
 )
 
 start_service() {
-	local enabled src_config PROXY_MODE IPV6_ENABLE DNS_PORT dnsmasq_file
-	config_load mimogate
-	config_get_bool enabled config enabled 0
-	[ "$enabled" = 1 ] || {
+	local src_config PROXY_MODE IPV6_ENABLE DNS_PORT dnsmasq_file
+	is_enabled || {
 		restore_dnsmasq "$(dnsmasq_conf)"
-		clear_mihomo_log
 		return 0
 	}
 
@@ -327,22 +331,24 @@ service_stopped() {
 }
 
 reload_service() {
-	local enabled was_running=0
+	local was_running=0
 	[ -s "$RUNTIME_CONFIG" ] && was_running=1
-	config_load mimogate
-	config_get_bool enabled config enabled 0
-	if [ "$enabled" = 1 ]; then
+	if is_enabled; then
 		[ "$was_running" = 1 ] && log 'Reloading service...'
 		stop
 		start
 	else
 		stop
 		start
-		[ "$was_running" = 1 ] && log 'Service stopped.' || true
+		if [ "$was_running" = 1 ]; then
+			log 'Service stopped.'
+			clear_mihomo_log
+		fi
 	fi
 }
 
 service_triggers() {
 	procd_add_reload_trigger "mimogate"
+	is_enabled || return 0
 	procd_add_interface_trigger "interface.*.up" wan /etc/init.d/mimogate reload
 }
