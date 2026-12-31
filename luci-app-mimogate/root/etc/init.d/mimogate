@@ -67,14 +67,18 @@ clear_routing() {
 }
 
 ensure_fw4_rules() {
+	local inp fwd
 	[ -x /etc/init.d/firewall ] || return 0
-	nft list table inet fw4 >/dev/null 2>&1 || return 0
+	inp="$(nft list chain inet fw4 input 2>/dev/null)" || return 0
 	if [ "$PROXY_MODE" = tun ]; then
-		nft list chain inet fw4 forward 2>/dev/null | grep -Fq 'comment "mimogate tunnel"' &&
-			nft list chain inet fw4 forward 2>/dev/null | grep -Fq 'comment "mimogate tunnel reply"' &&
-			nft list chain inet fw4 input 2>/dev/null | grep -Fq 'comment "mimogate tunnel input"' && return 0
+		fwd="$(nft list chain inet fw4 forward 2>/dev/null)"
+		case "$inp" in *'comment "mimogate tunnel input"'*)
+			case "$fwd" in *'comment "mimogate tunnel"'*)
+				case "$fwd" in *'comment "mimogate tunnel reply"'*) return 0 ;; esac
+			;; esac
+		;; esac
 	else
-		nft list chain inet fw4 input 2>/dev/null | grep -Fq 'comment "mimogate tproxy input"' && return 0
+		case "$inp" in *'comment "mimogate tproxy input"'*) return 0 ;; esac
 	fi
 	log 'fw4 rules for MimoGate are missing; reloading firewall.'
 	/etc/init.d/firewall reload >/dev/null 2>&1 ||
@@ -101,7 +105,7 @@ cleanup_tun() {
 }
 
 rollback_start() {
-	rm -f "$RUNTIME_CONFIG" "$RUN_DIR"/.mimogate.yaml.* "$RUN_DIR/mimogate.nft" "$RUN_DIR/mimogate.dnsmasq.tmp"
+	rm -f "$RUNTIME_CONFIG" "$RUN_DIR"/.mimogate.* "$RUN_DIR/mimogate.nft" "$RUN_DIR/mimogate.dnsmasq.tmp"
 	clear_routing
 	[ "${PROXY_MODE:-}" != tun ] || cleanup_tun
 	fail_start "$1"
@@ -153,7 +157,7 @@ update_cn() (
 start_service() {
 	local src_config PROXY_MODE IPV6_ENABLE DNS_PORT dnsmasq_file
 	is_enabled || {
-		restore_dnsmasq "$(dnsmasq_conf)"
+		[ "${action:-}" = boot ] || restore_dnsmasq "$(dnsmasq_conf)"
 		return 0
 	}
 
@@ -171,30 +175,26 @@ start_service() {
 		return 1
 	fi
 
-	local check_out prep_err tmp_config="$RUN_DIR/.mimogate.yaml.$$"
-	if ! prep_err="$(TUN_DEVICE="$TUN_DEVICE" CORE_MARK="$((CORE_MARK))" \
-		ucode "$CONFIG_HELPER" prepare "$src_config" "$tmp_config" 2>&1)" ||
+	local check_out routing prep_err family families="-4"
+	local tmp_config="$RUN_DIR/.mimogate.yaml.$$" tmp_nft="$RUN_DIR/.mimogate.nft.$$" err_file="$RUN_DIR/.mimogate.err.$$"
+	if ! routing="$(TUN_DEVICE="$TUN_DEVICE" TUN_MARK="$TUN_MARK" CORE_MARK="$((CORE_MARK))" \
+		ucode "$CONFIG_HELPER" prepare --nft "$tmp_nft" "$src_config" "$tmp_config" 2>"$err_file")" ||
 		! chmod 0600 "$tmp_config"; then
-		rm -f "$tmp_config"
+		prep_err="$(cat "$err_file" 2>/dev/null)"
+		rm -f "$tmp_config" "$tmp_nft" "$err_file"
 		[ -n "$prep_err" ] && fail_start "$prep_err"
 		fail_start 'Runtime configuration check failed. Review the error above or verify settings and nodes.'
 		return 1
 	fi
+	rm -f "$err_file"
 	if ! check_out="$(SKIP_SYSTEM_IPV6_CHECK=1 "$CORE" -t -d "$WORKDIR" -f "$tmp_config" 2>&1)" ||
-		! mv -f "$tmp_config" "$RUNTIME_CONFIG"; then
-		rm -f "$tmp_config"
+		! mv -f "$tmp_config" "$RUNTIME_CONFIG" ||
+		! mv -f "$tmp_nft" "$RUN_DIR/mimogate.nft"; then
+		rm -f "$tmp_config" "$tmp_nft" "$RUNTIME_CONFIG"
 		[ -z "$check_out" ] || printf '%s\n' "$check_out" >> "$LOG_FILE"
 		fail_start 'Runtime configuration check failed. Review the error above or verify settings and nodes.'
 		return 1
 	fi
-
-	local routing family families="-4"
-	routing="$(TUN_DEVICE="$TUN_DEVICE" TUN_MARK="$TUN_MARK" CORE_MARK="$CORE_MARK" \
-		ucode "$CONFIG_HELPER" firewall "$RUNTIME_CONFIG" "$RUN_DIR/mimogate.nft" 2>>"$LOG_FILE")" || {
-		rm -f "$RUNTIME_CONFIG" "$RUN_DIR/mimogate.nft"
-		fail_start 'Failed to generate firewall rules.'
-		return 1
-	}
 	eval "$routing"
 	clear_routing
 	ensure_fw4_rules
@@ -305,7 +305,7 @@ start_service() {
 stop_service() {
 	local was_running=0
 	[ -s "$RUNTIME_CONFIG" ] && was_running=1
-	rm -f "$RUNTIME_CONFIG" "$RUN_DIR"/.mimogate.yaml.* "$RUN_DIR/mimogate.nft" "$RUN_DIR/mimogate.dnsmasq.tmp"
+	rm -f "$RUNTIME_CONFIG" "$RUN_DIR"/.mimogate.* "$RUN_DIR/mimogate.nft" "$RUN_DIR/mimogate.dnsmasq.tmp"
 	clear_routing
 	case "${action:-}" in
 		restart|reload) ;;
@@ -337,13 +337,11 @@ reload_service() {
 		[ "$was_running" = 1 ] && log 'Reloading service...'
 		stop
 		start
-	else
+	elif [ "$was_running" = 1 ]; then
 		stop
 		start
-		if [ "$was_running" = 1 ]; then
-			log 'Service stopped.'
-			clear_mihomo_log
-		fi
+		log 'Service stopped.'
+		clear_mihomo_log
 	fi
 }
 
