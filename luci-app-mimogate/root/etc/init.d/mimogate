@@ -308,7 +308,7 @@ stop_service() {
 	rm -f "$RUNTIME_CONFIG" "$RUN_DIR"/.mimogate.* "$RUN_DIR/mimogate.nft" "$RUN_DIR/mimogate.dnsmasq.tmp"
 	clear_routing
 	case "${action:-}" in
-		restart|reload) ;;
+		restart|reload|shutdown) ;;
 		*) restore_dnsmasq "$(dnsmasq_conf)" ;;
 	esac
 	case "${action:-}" in
