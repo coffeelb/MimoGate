@@ -51,51 +51,6 @@ function rpcError(res, fallback) {
 	return [ res?.message ? _(res.message) : fallback, detail ? _(detail) : '' ].filter(Boolean).join('\n');
 }
 
-function parseIp4Cidr(s) {
-	const m = s.match(/^(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})(?:\/(0|[1-9][0-9]?))?$/);
-	if (!m)
-		return null;
-	for (let i = 1; i <= 4; i++)
-		if (+m[i] > 255) return null;
-	if (m[5] != null && +m[5] > 32)
-		return null;
-	return m[5] != null ? s : s + '/32';
-}
-
-function parseIp6Cidr(s) {
-	if (!s.includes(':'))
-		return null;
-	const parts = s.split('/');
-	if (parts.length > 2)
-		return null;
-	const [ addr, pref ] = parts;
-	if (pref != null && (!/^[0-9]{1,3}$/.test(pref) || +pref > 128))
-		return null;
-	if (!/^[0-9a-fA-F:]+$/.test(addr) || addr.includes(':::'))
-		return null;
-	const halves = addr.split('::');
-	if (halves.length > 2)
-		return null;
-	let groups = 0;
-	for (const h of halves) {
-		if (!h) continue;
-		for (const g of h.split(':')) {
-			if (!/^[0-9a-fA-F]{1,4}$/.test(g)) return null;
-			groups++;
-		}
-	}
-	if ((halves.length === 1 && groups !== 8) || (halves.length === 2 && groups >= 8))
-		return null;
-	return (pref != null ? addr + '/' + pref : addr + '/128').toLowerCase();
-}
-
-function expandIp6Key(cidr) {
-	const [ addr = '', pref = '128' ] = cidr.toLowerCase().split('/');
-	const [ l = '', r = '' ] = addr.split('::');
-	const left = l ? l.split(':') : [], right = r ? r.split(':') : [];
-	return [ ...left, ...Array(8 - left.length - right.length).fill('0'), ...right ].map(g => g.padStart(4, '0')).join(':') + '/' + +pref;
-}
-
 function filterRouterHosts(hosts, devices) {
 	const local = new Set();
 	for (const d of Object.values(devices || {})) {
@@ -300,7 +255,7 @@ return view.extend({
 		for (const iface of ifaces || []) {
 			const dev = iface?.l3_device || iface?.device;
 			const name = iface?.interface || '';
-			if (!dev || seenDevs.has(dev) || dev === 'lo' || dev === 'mimogate0' || dev === 'singgate0' ||
+			if (!dev || seenDevs.has(dev) || dev === 'lo' || dev === 'mimogate0' ||
 			    name === 'loopback' || /^wan/i.test(name) ||
 			    (iface?.route || []).some(r => r?.mask === 0))
 				continue;
@@ -352,7 +307,7 @@ return view.extend({
 		this.handleSave = (ev) => {
 			if (s.formvalue('config', 'acl_mode') === 'bypass') {
 				const arr = (f) => { const v = s.formvalue('config', f); return Array.isArray(v) ? v : v ? [v] : []; };
-				const norm = (v) => { const t = String(v || '').trim(), v6 = parseIp6Cidr(t); return parseIp4Cidr(t) || (v6 ? expandIp6Key(v6) : t.toLowerCase()); };
+				const norm = (v) => String(v || '').trim().toLowerCase();
 				const blocked = new Set([ ...arr('acl_mac'), ...arr('acl_ipv4'), ...arr('acl_ipv6') ].map(norm).filter(Boolean));
 				const conflict = arr('global_clients').find((v) => blocked.has(norm(v)));
 				if (conflict)

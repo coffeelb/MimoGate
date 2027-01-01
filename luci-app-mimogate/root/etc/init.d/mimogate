@@ -106,7 +106,7 @@ cleanup_tun() {
 		ip tuntap del mode tun name "$TUN_DEVICE" 2>/dev/null
 		[ -d "/sys/class/net/$TUN_DEVICE" ] && [ "$i" -lt 50 ] || return 0
 		i=$((i + 1))
-		ucode -e 'sleep(100)' 2>/dev/null || sleep 1
+		ucode -e 'sleep(100)' 2>/dev/null
 	done
 }
 
@@ -162,10 +162,7 @@ start_service() {
 	}
 
 	START_FAILED=1
-	mkdir -p -m 0700 "$RUN_DIR" "$LOG_DIR" || {
-		restore_dnsmasq "$(dnsmasq_conf)"
-		return 1
-	}
+	mkdir -p -m 0700 "$RUN_DIR" "$LOG_DIR" || return 1
 
 	src_config="$CONFIG"
 	[ -s "$src_config" ] || src_config=/usr/share/mimogate/config.default.yaml

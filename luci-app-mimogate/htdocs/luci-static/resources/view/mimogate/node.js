@@ -309,7 +309,7 @@ function parseShareUri(rawLine) {
 function nodeSummary(sec) {
 	const t = (sec?.type || '').toLowerCase();
 	if (t === 'raw') {
-		const raw = String(sec?.raw_yaml || sec?.raw_json || '').trim();
+		const raw = String(sec?.raw_yaml || '').trim();
 		if (raw.startsWith('{')) {
 			try {
 				const obj = JSON.parse(raw);
@@ -691,12 +691,8 @@ return view.extend({
 		addOpt(sub, form.Value, 'url', _('Subscription URL'), {
 			rmempty: false, placeholder: 'https://example.net/subscription',
 			textvalue: (sid) => shortUrl(uci.get('mimogate', sid, 'url')),
-			validate: (sid, value) => {
-				if (!sid) return true;
-				const v = String(value || '').trim();
-				return (/^https?:\/\/\S+$/i.test(v) && !/^https?:\/\/example\.com(\/|$)/i.test(v))
-					? true : _('Enter a valid HTTP(S) subscription URL.');
-			}
+			validate: (sid, value) => (!sid || /^https?:\/\/\S+$/i.test(String(value || '').trim()))
+				? true : _('Enter a valid HTTP(S) subscription URL.')
 		});
 
 		addOpt(sub, form.Value, 'interval', _('Update interval (seconds)'), {
@@ -739,9 +735,6 @@ return view.extend({
 		addOpt(sub, form.Value, 'filter', _('Include filter'), { modalonly: true, optional: true },
 			_('Optional regular expression to keep only matching nodes.'));
 
-		const snapNodes = () => new Map(uci.sections('mimogate', 'node').map(n => [ n['.name'], JSON.stringify(Object.keys(n).filter(k => k[0] !== '.' && k !== 'enabled').sort().map(k => [ k, n[k] ])) ]));
-		const nodeSnap = snapNodes();
-
 		const validateAllSources = async () => {
 			const nodes = uci.sections('mimogate', 'node');
 			const subs = uci.sections('mimogate', 'subscription');
@@ -768,38 +761,18 @@ return view.extend({
 			if (!hasEnabled && serviceEnabled)
 				throw new Error(_('No enabled proxy nodes or subscriptions. Enable at least one on the Node management page.'));
 
-			const cfgBase = {
-				inbound_mode: cfg.inbound_mode || 'tun',
-				panel_enabled: cfg.panel_enabled || '0',
-				panel_port: cfg.panel_port || '9090',
-				panel_secret: cfg.panel_secret || '',
-				log_level: cfg.log_level || 'warning'
-			};
-
 			if (hasEnabled) {
-				const res = await checkNodes(JSON.stringify(Object.assign({}, cfgBase, { nodes, subscriptions: subs })));
+				const res = await checkNodes(JSON.stringify({
+					inbound_mode: cfg.inbound_mode || 'tun',
+					panel_enabled: cfg.panel_enabled || '0',
+					panel_port: cfg.panel_port || '9090',
+					panel_secret: cfg.panel_secret || '',
+					log_level: cfg.log_level || 'warning',
+					nodes,
+					subscriptions: subs
+				}));
 				if (!res?.ok)
 					throw new Error(rpcError(res, _('Node validation failed.')));
-			}
-
-			// Also validate any newly edited disabled node alongside enabled sources
-			const changes = (await uci.changes())?.mimogate || [];
-			const changedIds = new Set(changes.filter(ch => ch?.[1] && ch[0] !== 'order' && !((ch[0] === 'set' || ch[0] === 'remove') && ch[2] === 'enabled')).map(ch => ch[1]));
-			for (const [ sid, val ] of snapNodes()) if (nodeSnap.get(sid) !== val) changedIds.add(sid);
-			const enabledNodes = nodes.filter(n => n.enabled !== '0');
-			for (const n of nodes) {
-				if (n.enabled === '0' && changedIds.has(n['.name'])) {
-					let probeLabel = String(n.label || '').trim() || n['.name'];
-					if (enabledNodeNames.has(probeLabel))
-						probeLabel = `__mimogate_probe_${n['.name']}`;
-					const probe = Object.assign({}, n, { enabled: '1', label: probeLabel });
-					const res = await checkNodes(JSON.stringify(Object.assign({}, cfgBase, {
-						nodes: enabledNodes.concat([ probe ]),
-						subscriptions: subs
-					})));
-					if (!res?.ok)
-						throw new Error('%s: %s'.format(n.label || n['.name'], rpcError(res, _('Node validation failed.'))));
-				}
 			}
 		};
 

@@ -182,16 +182,9 @@ function unique(arr) {
 	return out;
 }
 
-function isPlaceholderHost(val) {
-	if (type(val) != 'string')
-		return true;
-	const host = lc(trim(replace(val, /^\[+|\]+$/g, '')));
-	return index([ '', '192.0.2.1', 'example.com' ], host) >= 0;
-}
-
 function requireServer(val, label) {
 	const s = trim('' + (val ?? ''));
-	if (!length(s) || isPlaceholderHost(s))
+	if (!length(s))
 		fail((label || 'Node') + ': server address is required.');
 	return s;
 }
@@ -285,8 +278,6 @@ function compileRawNode(label, rawText) {
 		const rt = lc(trim(obj.type));
 		if (index([ 'direct', 'reject', 'reject-drop', 'pass', 'compatible' ], rt) >= 0)
 			fail(label + ': raw proxy type "' + rt + '" cannot be used as a proxy node.');
-		if (obj.server != null && isPlaceholderHost(obj.server))
-			fail(label + ': replace placeholder server in raw configuration.');
 		obj.name = label;
 		return { name: label, kind: 'json', data: obj };
 	}
@@ -336,10 +327,6 @@ function compileRawNode(label, rawText) {
 					fail(label + ': raw proxy type "' + rt + '" cannot be used as a proxy node.');
 				hasType = true;
 			}
-			if ((m = match(s, /^server:[ \t]*(.*)$/))) {
-				if (isPlaceholderHost(unquoteYaml(m[1])))
-					fail(label + ': replace placeholder server in raw configuration.');
-			}
 		} else if (skipNameBlock) {
 			continue;
 		}
@@ -364,7 +351,7 @@ function compileNode(node) {
 		fail(label + ': protocol type is required.');
 
 	if (t == 'raw')
-		return compileRawNode(label, node.raw_yaml ?? node.raw_json);
+		return compileRawNode(label, node.raw_yaml);
 
 	const server = requireServer(node.server, label);
 	const port = parseNodePort(node.server_port, label);
@@ -495,7 +482,7 @@ function compileSubscription(sub, nodeNameMap) {
 	if (index(RESERVED_NAMES, lc(name)) >= 0)
 		fail(name + ': reserved name cannot be used for a subscription.');
 	const url = trim('' + (sub.url ?? ''));
-	if (!match(lc(url), /^https?:\/\/[^ \t\r\n]+$/) || match(lc(url), /^https?:\/\/example\.com(\/|$)/))
+	if (!match(lc(url), /^https?:\/\/[^ \t\r\n]+$/))
 		fail(name + ': enter a valid HTTP(S) subscription URL.');
 
 	let interval = 86400;
@@ -804,7 +791,7 @@ function writeFirewall(uci, info, proxyMode, tproxyPort, tunDev, coreMark, ipv6S
 
 	// LAN interfaces
 	const bus = connect();
-	const isValidLanDev = dev => dev != '' && dev != 'lo' && dev != tunDev && dev != 'singgate0' && match(dev, /^[a-zA-Z0-9_.:@-]+$/) != null;
+	const isValidLanDev = dev => dev != '' && dev != 'lo' && dev != tunDev && match(dev, /^[a-zA-Z0-9_.:@-]+$/) != null;
 	let rawIfaces = splitTokens(uci.get('mimogate', 'config', 'listen_interfaces'));
 	if (!length(rawIfaces)) {
 		const lan = bus?.call('network.interface.lan', 'status');

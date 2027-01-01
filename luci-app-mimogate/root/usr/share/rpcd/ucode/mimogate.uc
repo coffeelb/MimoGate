@@ -183,7 +183,7 @@ function validateInput(request, save) {
 	return runStagedValidation(request, content, maxSize, 'Enter valid YAML text.',
 		'The configuration file exceeds the 48 KiB web editor limit.',
 		'/etc/mimogate/.stage.XXXXXX', 'config.yaml',
-		() => (!fs.stat(directory) && !fs.mkdir(directory, 0o700) && !fs.stat(directory))
+		() => (!fs.stat(directory) && !fs.mkdir(directory, 0o700))
 			? { error: failure('Could not create the configuration directory.') }
 			: { skeleton: true },
 		candidate => {
@@ -256,8 +256,7 @@ function connectionCheck(request) {
 	if (!url)
 		return failure('Invalid test target.');
 
-	const fetchBin = fs.access('/bin/uclient-fetch', 'x') ? '/bin/uclient-fetch' : '/usr/bin/uclient-fetch';
-	return exec(fetchBin, [ '-q', '-T', '5', '-O', '/dev/null', url ], result => {
+	return exec('/bin/uclient-fetch', [ '-q', '-T', '5', '-O', '/dev/null', url ], result => {
 		request.reply({ ok: true, result: result?.code == 0 });
 	}) ?? failure('Could not run connectivity check.');
 }
