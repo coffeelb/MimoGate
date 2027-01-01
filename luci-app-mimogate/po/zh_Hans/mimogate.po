@@ -704,3 +704,12 @@ msgstr "端口跳跃范围不能重叠或包含重复端口。"
 
 msgid "Saved and started MimoGate."
 msgstr "已保存并启动 MimoGate。"
+
+msgid "Unsupported transport: %s"
+msgstr "不支持的传输协议：%s"
+
+msgid "Missing Reality Public Key."
+msgstr "缺少 Reality 公钥。"
+
+msgid "DNS listen port cannot conflict with dnsmasq port (53)."
+msgstr "DNS 监听端口不能与 dnsmasq 端口（53）冲突。"

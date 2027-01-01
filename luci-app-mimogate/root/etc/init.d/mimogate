@@ -162,7 +162,7 @@ start_service() {
 	}
 
 	START_FAILED=1
-	mkdir -p -m 0700 "$RUN_DIR" "$LOG_DIR" || return 1
+	mkdir -p -m 0700 "$WORKDIR" "$RUN_DIR" "$LOG_DIR" || return 1
 
 	src_config="$CONFIG"
 	[ -s "$src_config" ] || src_config=/usr/share/mimogate/config.default.yaml
@@ -179,7 +179,7 @@ start_service() {
 		! chmod 0600 "$tmp_config"; then
 		prep_err="$(cat "$err_file" 2>/dev/null)"
 		rm -f "$tmp_config" "$tmp_nft" "$err_file"
-		[ -n "$prep_err" ] && fail_start "$prep_err"
+		[ -n "$prep_err" ] && log_err "$prep_err"
 		fail_start 'Runtime configuration check failed. Review the error above or verify settings and nodes.'
 		return 1
 	fi

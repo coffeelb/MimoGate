@@ -779,7 +779,14 @@ function emitAclDispatch(lines, aclMode, acl, gcl, targetChain) {
 	}
 }
 
-function writeFirewall(uci, info, proxyMode, tproxyPort, tunDev, coreMark, ipv6Support, aclMode, acl, gcl, dst) {
+function getDnsmasqPort(uci) {
+	if (!fs.access('/etc/init.d/dnsmasq', 'x'))
+		return 0;
+	const raw = uci.get_first('dhcp', 'dnsmasq', 'port');
+	return (raw == null || raw == '') ? 53 : (match(raw, /^[0-9]+$/) ? int(raw) : 0);
+}
+
+function writeFirewall(uci, info, proxyMode, tproxyPort, tunDev, coreMark, ipv6Support, aclMode, acl, gcl, dnsmasqPort, dst) {
 	const tunMark = getenv('TUN_MARK') || '0x40000000';
 	const coreMarkHex = sprintf('0x%x', coreMark);
 
@@ -848,9 +855,6 @@ function writeFirewall(uci, info, proxyMode, tproxyPort, tunDev, coreMark, ipv6S
 	}
 
 	const hasGlobal = length(gcl.macs) > 0 || length(gcl.ip4s) > 0 || length(gcl.ip6s) > 0;
-
-	const rawDnsmasqPort = uci.get_first('dhcp', 'dnsmasq', 'port');
-	const dnsmasqPort = (rawDnsmasqPort == null || rawDnsmasqPort == '') ? 53 : (match(rawDnsmasqPort, /^[0-9]+$/) ? int(rawDnsmasqPort) : 0);
 
 	const rawDirectDns = uci.get('mimogate', 'config', 'direct_dns') || '';
 	const directDns = validIpv4(rawDirectDns) ? rawDirectDns : DEFAULT_DIRECT_DNS;
@@ -1094,6 +1098,9 @@ function cmdPrepare(src, dst, opts) {
 	const tproxyPort = 7893;
 	if (inboundMode == 'tproxy' && info.dnsPort == tproxyPort)
 		fail('TProxy listen port cannot conflict with DNS listen port (' + tproxyPort + ').');
+	const dnsmasqPort = getDnsmasqPort(uci);
+	if (info.dnsPort >= 1 && dnsmasqPort >= 1 && info.dnsPort == dnsmasqPort)
+		fail('DNS listen port cannot conflict with dnsmasq port (' + dnsmasqPort + ').');
 
 	const sources = collectSources(uci, ov, checkSkeleton);
 
@@ -1310,7 +1317,7 @@ function cmdPrepare(src, dst, opts) {
 
 	if (opts?.nft) {
 		writeFirewall(uci, info, inboundMode, inboundMode == 'tproxy' ? tproxyPort : 0,
-			tunDev, coreMark, ipv6Support, aclMode, acl, gcl, opts.nft);
+			tunDev, coreMark, ipv6Support, aclMode, acl, gcl, dnsmasqPort, opts.nft);
 	}
 }
 

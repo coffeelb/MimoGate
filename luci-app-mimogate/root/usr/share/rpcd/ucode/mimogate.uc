@@ -207,6 +207,8 @@ function checkNodes(request) {
 			}
 			if (type(parsed) != 'object')
 				return { error: failure('Invalid validation payload.') };
+			if (!fs.stat(directory) && !fs.mkdir(directory, 0o700))
+				return { error: failure('Could not create the configuration directory.') };
 			const source = fs.stat(config)?.size ? config : template;
 			if (!fs.stat(source)?.size)
 				return { error: failure('Could not read the configuration file.') };

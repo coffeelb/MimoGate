@@ -89,7 +89,9 @@ const setIf = (obj, key, val) => { if (val) obj[key] = val; };
 
 function applyTransport(node, qVal) {
 	const tr = qVal([ 'type', 'transport' ]).toLowerCase();
-	if (tr === 'ws' || tr === 'httpupgrade') {
+	if (!tr || tr === 'tcp' || tr === 'raw') {
+		node.transport = 'tcp';
+	} else if (tr === 'ws' || tr === 'httpupgrade') {
 		node.transport = tr;
 		setIf(node, `${tr}_path`, qVal([ 'path' ]));
 		setIf(node, `${tr}_host`, qVal([ 'host' ]));
@@ -97,7 +99,7 @@ function applyTransport(node, qVal) {
 		node.transport = tr;
 		setIf(node, 'grpc_service_name', qVal([ 'serviceName', 'service_name' ]));
 	} else {
-		node.transport = 'tcp';
+		throw new Error(_('Unsupported transport: %s').format(tr));
 	}
 }
 
@@ -235,6 +237,7 @@ function parseShareUri(rawLine) {
 		const sec = qVal([ 'security' ]).toLowerCase();
 		const pbk = qVal([ 'pbk', 'publicKey' ]);
 		if (sec === 'reality' || pbk) {
+			if (!pbk) throw new Error(_('Missing Reality Public Key.'));
 			node.security = 'reality';
 			node.reality_public_key = pbk;
 			setIf(node, 'reality_short_id', qVal([ 'sid', 'shortId' ]));
@@ -533,7 +536,7 @@ return view.extend({
 		];
 
 		modal('server', _('Server address'), { rmempty: false, datatype: 'host', depends: [[ 'type', nonRaw ]] });
-		modal('server_port', _('Server port'), { rmempty: false, default: '443', datatype: 'port', placeholder: '443', depends: [[ 'type', nonRaw ]] });
+		modal('server_port', _('Server port'), { rmempty: false, default: '443', datatype: 'range(1,65535)', placeholder: '443', depends: [[ 'type', nonRaw ]] });
 		modal('uuid', _('UUID'), { rmempty: false, depends: [[ 'type', /^(vless|tuic)$/ ]] });
 		modal('method', _('Encryption method'), { cls: form.ListValue, rmempty: false, default: '2022-blake3-aes-128-gcm', values: SS_METHODS, depends: [[ 'type', 'shadowsocks' ]] });
 		modal('username', _('Username'), { optional: true, depends: [[ 'type', /^(socks|http)$/ ]] });

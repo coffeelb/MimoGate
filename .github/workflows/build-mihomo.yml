@@ -59,14 +59,27 @@ jobs:
       - name: Download and verify OpenWrt SDK
         id: sdk
         run: |
-          base_url="https://downloads.openwrt.org/releases/${OPENWRT_VERSION}/targets/${{ matrix.target }}"
+          rel_path="releases/${OPENWRT_VERSION}/targets/${{ matrix.target }}"
           mkdir -p /tmp/openwrt-sdk
           cd /tmp/openwrt-sdk
-          curl -fsSLO "${base_url}/sha256sums"
+          curl -fsSLO --connect-timeout 15 --max-time 30 \
+            "https://downloads.openwrt.org/${rel_path}/sha256sums"
           sdk_tar=$(awk '/openwrt-sdk-.*\.tar\.zst$/ { sub(/^\*/, "", $2); print $2; exit }' sha256sums)
           [ -n "$sdk_tar" ] || { echo "SDK tarball not found in sha256sums" >&2; exit 1; }
-          curl -fsSLO "${base_url}/${sdk_tar}"
-          grep -F "${sdk_tar}" sha256sums | sha256sum -c -
+          downloaded=0
+          for mirror in \
+            "https://ftp.halifax.rwth-aachen.de/openwrt" \
+            "https://downloads.openwrt.org"; do
+            echo "Trying ${mirror}/${rel_path}/${sdk_tar} ..."
+            if curl -fsSL --connect-timeout 15 --speed-time 20 --speed-limit 50000 --max-time 300 \
+              -o "${sdk_tar}" "${mirror}/${rel_path}/${sdk_tar}" &&
+              grep -F "${sdk_tar}" sha256sums | sha256sum -c -; then
+              downloaded=1
+              break
+            fi
+            rm -f "${sdk_tar}"
+          done
+          [ "$downloaded" = 1 ] || { echo "Failed to download verified SDK tarball" >&2; exit 1; }
           tar --zstd -xf "$sdk_tar"
           sdk_dir="/tmp/openwrt-sdk/${sdk_tar%.tar.zst}"
           echo "dir=${sdk_dir}" >> "$GITHUB_OUTPUT"
