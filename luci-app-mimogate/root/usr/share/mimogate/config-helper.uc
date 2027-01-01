@@ -1097,9 +1097,9 @@ function cmdPrepare(src, dst, opts) {
 
 	const sources = collectSources(uci, ov, checkSkeleton);
 
-	let aclMode = lc(trim('' + cfgOpt('acl_mode', 'all')));
+	const aclMode = lc(trim('' + cfgOpt('acl_mode', 'all')));
 	if (index([ 'all', 'bypass', 'proxy' ], aclMode) < 0)
-		aclMode = 'all';
+		fail('Access control mode must be one of: all, bypass, proxy.');
 
 	const ipv6Support = cfgOpt('ipv6_support', '1') != '0';
 	const aclOpts = ipv6Support ? [ 'acl_mac', 'acl_ipv4', 'acl_ipv6' ] : [ 'acl_mac', 'acl_ipv4' ];

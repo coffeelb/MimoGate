@@ -330,6 +330,9 @@ msgstr "日志级别已保存，但服务重启失败。"
 msgid "Inbound mode must be \"tproxy\" or \"tun\"."
 msgstr "入站模式必须是 \"tproxy\" 或 \"tun\"。"
 
+msgid "Access control mode must be one of: all, bypass, proxy."
+msgstr "控制模式必须是 all、bypass 或 proxy 之一。"
+
 msgid "Proxy nodes are managed on the Node management page. Remove proxies from the YAML configuration."
 msgstr "代理节点由「节点管理」页面统一管理，请从 YAML 配置中移除 proxies。"
 

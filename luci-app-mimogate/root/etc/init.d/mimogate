@@ -23,16 +23,16 @@ CN_DEFAULT=/usr/share/mimogate/cn.nft
 CN_URL=https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geoip/cn.list
 
 log() {
-	[ -d "$LOG_DIR" ] || mkdir -p -m 0700 "$LOG_DIR"
+	mkdir -p -m 0700 "$LOG_DIR"
 	printf '%s [mimogate] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >> "$LOG_FILE"
 }
 
 clear_log() {
-	{ [ -d "$LOG_DIR" ] || mkdir -p -m 0700 "$LOG_DIR"; } && : > "$LOG_FILE"
+	mkdir -p -m 0700 "$LOG_DIR" && : > "$LOG_FILE"
 }
 
 clear_mihomo_log() {
-	{ [ -d "$LOG_DIR" ] || mkdir -p -m 0700 "$LOG_DIR"; } && : > "$CORE_LOG_FILE"
+	mkdir -p -m 0700 "$LOG_DIR" && : > "$CORE_LOG_FILE"
 }
 
 is_enabled() {
