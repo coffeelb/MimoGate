@@ -85,27 +85,33 @@ ensure_fw4_rules() {
 		log 'Failed to reload fw4 rules.'
 }
 
-fail_start() {
+log_err() {
 	log "$1"
 	printf '%s\n' "$1" >&2
+}
+
+fail_start() {
+	log_err "$1"
 	restore_dnsmasq "$(dnsmasq_conf)"
+}
+
+cleanup_runtime_files() {
+	rm -f "$RUNTIME_CONFIG" "$RUN_DIR"/.mimogate.* "$RUN_DIR/mimogate.nft" "$RUN_DIR/mimogate.dnsmasq.tmp"
 }
 
 cleanup_tun() {
 	local i=0
-	[ -d "/sys/class/net/$TUN_DEVICE" ] || return 0
-	ip link set "$TUN_DEVICE" down 2>/dev/null
-	ip tuntap del mode tun name "$TUN_DEVICE" 2>/dev/null
-	while [ -d "/sys/class/net/$TUN_DEVICE" ] && [ "$i" -lt 50 ]; do
-		i=$((i + 1))
-		ucode -e 'sleep(100)' 2>/dev/null || sleep 1
+	while [ -d "/sys/class/net/$TUN_DEVICE" ]; do
 		ip link set "$TUN_DEVICE" down 2>/dev/null
 		ip tuntap del mode tun name "$TUN_DEVICE" 2>/dev/null
+		[ -d "/sys/class/net/$TUN_DEVICE" ] && [ "$i" -lt 50 ] || return 0
+		i=$((i + 1))
+		ucode -e 'sleep(100)' 2>/dev/null || sleep 1
 	done
 }
 
 rollback_start() {
-	rm -f "$RUNTIME_CONFIG" "$RUN_DIR"/.mimogate.* "$RUN_DIR/mimogate.nft" "$RUN_DIR/mimogate.dnsmasq.tmp"
+	cleanup_runtime_files
 	clear_routing
 	[ "${PROXY_MODE:-}" != tun ] || cleanup_tun
 	fail_start "$1"
@@ -122,18 +128,13 @@ update_cn() (
 	staged="$tmp_dir/cn.nft"
 	if ! uclient-fetch -T 15 -O "$raw" "$CN_URL" 2>"$tmp_dir/err"; then
 		err="$(awk '{ sub(/.*\r/, "") } NF { l=$0 } END { print l }' "$tmp_dir/err" 2>/dev/null)"
-		log 'Could not download mainland China addresses.'
-		echo 'Could not download mainland China addresses.' >&2
-		if [ -n "$err" ]; then
-			log "$err"
-			echo "$err" >&2
-		fi
+		log_err 'Could not download mainland China addresses.'
+		[ -n "$err" ] && log_err "$err"
 		return 1
 	fi
 	if ! ucode "$CONFIG_HELPER" build-cn-nft "$raw" "$staged" 2>/dev/null ||
 		! sed 's/^table inet mimogate /table inet mimogate_check /' "$staged" | nft -c -f - >/dev/null 2>&1; then
-		log 'Downloaded mainland China address list is invalid.'
-		echo 'Downloaded mainland China address list is invalid.' >&2
+		log_err 'Downloaded mainland China address list is invalid.'
 		return 1
 	fi
 	current="$CN_CACHE"
@@ -148,8 +149,7 @@ update_cn() (
 		log 'Saved mainland China address cache. Restart MimoGate to apply it.'
 		printf '%s\n' updated
 	else
-		log 'Could not save the downloaded mainland China addresses.'
-		echo 'Could not save the downloaded mainland China addresses.' >&2
+		log_err 'Could not save the downloaded mainland China addresses.'
 		return 1
 	fi
 )
@@ -233,20 +233,17 @@ start_service() {
 	dnsmasq_file="$(dnsmasq_conf)"
 	if [ "$DNS_PORT" -ge 1 ] && [ -x /etc/init.d/dnsmasq ]; then
 		local tmp_dnsmasq="$RUN_DIR/mimogate.dnsmasq.tmp"
-		if mkdir -p "$(dirname "$dnsmasq_file")" &&
-			printf 'no-resolv\nserver=127.0.0.1#%d\n' "$DNS_PORT" > "$tmp_dnsmasq"; then
-			if [ -f "$dnsmasq_file" ] && cmp -s "$tmp_dnsmasq" "$dnsmasq_file"; then
-				rm -f "$tmp_dnsmasq"
-				log "dnsmasq forwarding unchanged on 127.0.0.1:$DNS_PORT."
-			elif mv -f "$tmp_dnsmasq" "$dnsmasq_file" && /etc/init.d/dnsmasq restart >/dev/null 2>&1; then
-				log "dnsmasq forwarding enabled on 127.0.0.1:$DNS_PORT."
-			else
-				rm -f "$tmp_dnsmasq"
-				rollback_start 'Failed to enable dnsmasq forwarding.'
-				return 1
-			fi
-		else
+		if ! mkdir -p "$(dirname "$dnsmasq_file")" ||
+			! printf 'no-resolv\nserver=127.0.0.1#%d\n' "$DNS_PORT" > "$tmp_dnsmasq"; then
+			rollback_start 'Failed to enable dnsmasq forwarding.'
+			return 1
+		fi
+		if [ -f "$dnsmasq_file" ] && cmp -s "$tmp_dnsmasq" "$dnsmasq_file"; then
 			rm -f "$tmp_dnsmasq"
+			log "dnsmasq forwarding unchanged on 127.0.0.1:$DNS_PORT."
+		elif mv -f "$tmp_dnsmasq" "$dnsmasq_file" && /etc/init.d/dnsmasq restart >/dev/null 2>&1; then
+			log "dnsmasq forwarding enabled on 127.0.0.1:$DNS_PORT."
+		else
 			rollback_start 'Failed to enable dnsmasq forwarding.'
 			return 1
 		fi
@@ -305,7 +302,7 @@ start_service() {
 stop_service() {
 	local was_running=0
 	[ -s "$RUNTIME_CONFIG" ] && was_running=1
-	rm -f "$RUNTIME_CONFIG" "$RUN_DIR"/.mimogate.* "$RUN_DIR/mimogate.nft" "$RUN_DIR/mimogate.dnsmasq.tmp"
+	cleanup_runtime_files
 	clear_routing
 	case "${action:-}" in
 		restart|reload|shutdown) ;;

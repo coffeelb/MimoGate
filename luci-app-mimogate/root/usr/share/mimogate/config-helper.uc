@@ -41,32 +41,41 @@ function nonEmpty(v) {
 	return type(v) == 'string' ? length(trim(v)) > 0 : (v != null && v != '');
 }
 
-function validIpv4(s) {
+function parseIpv4Octets(s, strict) {
 	if (type(s) != 'string')
-		return false;
+		return null;
 	const parts = split(s, '.');
 	if (length(parts) != 4)
-		return false;
+		return null;
+	const re = strict ? /^(0|[1-9][0-9]{0,2})$/ : /^[0-9]+$/;
+	const out = [];
 	for (let p in parts) {
-		if (!match(p, /^(0|[1-9][0-9]{0,2})$/) || int(p) > 255)
-			return false;
+		if (!match(p, re))
+			return null;
+		const v = int(p);
+		if (v > 255)
+			return null;
+		push(out, v);
 	}
-	return true;
+	return out;
+}
+
+function validIpv4(s) {
+	return parseIpv4Octets(s, true) != null;
 }
 
 function parseIp4Cidr(s) {
 	if (type(s) != 'string')
 		return null;
-	const m = match(s, /^(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})(\/(0|[1-9][0-9]?))?$/);
-	if (!m)
+	const parts = split(s, '/');
+	if (length(parts) > 2 || !parseIpv4Octets(parts[0], true))
 		return null;
-	for (let i = 1; i <= 4; i++) {
-		if (int(m[i]) > 255)
+	if (parts[1] != null) {
+		if (!match(parts[1], /^(0|[1-9][0-9]?)$/) || int(parts[1]) > 32)
 			return null;
+		return s;
 	}
-	if (m[6] != null && int(m[6]) > 32)
-		return null;
-	return m[5] ? s : s + '/32';
+	return s + '/32';
 }
 
 function parseIp6Cidr(s) {
@@ -134,19 +143,11 @@ function maskCidr4(cidr) {
 	if (length(parts) != 2 || !match(parts[1], /^[0-9]+$/))
 		return '';
 	let prefix = int(parts[1]);
-	if (prefix < 1 || prefix > 32)
+	const octets = (prefix >= 1 && prefix <= 32) ? parseIpv4Octets(parts[0], false) : null;
+	if (!octets)
 		return '';
-	const octets = split(parts[0], '.');
-	if (length(octets) != 4)
-		return '';
-
 	const out = [];
-	for (let i = 0; i < 4; i++) {
-		if (!match(octets[i], /^[0-9]+$/))
-			return '';
-		const val = int(octets[i]);
-		if (val > 255)
-			return '';
+	for (let val in octets) {
 		let masked = 0;
 		if (prefix >= 8) {
 			masked = val;
@@ -209,11 +210,15 @@ function applyMihomoTransport(ob, node, label) {
 	const tr = lc(trim('' + (node.transport ?? '')));
 	if (!length(tr) || tr == 'tcp')
 		return;
-	if (tr == 'ws') {
+	if (tr == 'ws' || tr == 'httpupgrade') {
 		ob.network = 'ws';
-		const wsOpts = { path: nonEmpty(node.ws_path) ? trim('' + node.ws_path) : '/' };
-		if (nonEmpty(node.ws_host))
-			wsOpts.headers = { Host: trim('' + node.ws_host) };
+		const pathVal = node[tr + '_path'];
+		const hostVal = node[tr + '_host'];
+		const wsOpts = { path: nonEmpty(pathVal) ? trim('' + pathVal) : '/' };
+		if (tr == 'httpupgrade')
+			wsOpts['v2ray-http-upgrade'] = true;
+		if (nonEmpty(hostVal))
+			wsOpts.headers = { Host: trim('' + hostVal) };
 		ob['ws-opts'] = wsOpts;
 		return;
 	}
@@ -223,17 +228,6 @@ function applyMihomoTransport(ob, node, label) {
 		if (nonEmpty(node.grpc_service_name))
 			grpcOpts['grpc-service-name'] = trim('' + node.grpc_service_name);
 		ob['grpc-opts'] = grpcOpts;
-		return;
-	}
-	if (tr == 'httpupgrade') {
-		ob.network = 'ws';
-		const wsOpts = {
-			path: nonEmpty(node.httpupgrade_path) ? trim('' + node.httpupgrade_path) : '/',
-			'v2ray-http-upgrade': true
-		};
-		if (nonEmpty(node.httpupgrade_host))
-			wsOpts.headers = { Host: trim('' + node.httpupgrade_host) };
-		ob['ws-opts'] = wsOpts;
 		return;
 	}
 	fail(label + ': unsupported transport "' + tr + '".');
@@ -251,6 +245,26 @@ function applyMihomoTlsFields(ob, node, sniKey, allowUtls) {
 	}
 	if (allowUtls && node.utls_enabled == '1')
 		ob['client-fingerprint'] = trim('' + (node.utls_fingerprint ?? '')) || 'chrome';
+}
+
+function requirePassword(node, label) {
+	if (!nonEmpty(node.password))
+		fail(label + ': password is required.');
+	return '' + node.password;
+}
+
+function requireUuid(node, label) {
+	const uuid = trim('' + (node.uuid ?? ''));
+	if (!length(uuid))
+		fail(label + ': UUID is required.');
+	return uuid;
+}
+
+function applyAuth(ob, node) {
+	if (nonEmpty(node.username))
+		ob.username = '' + node.username;
+	if (nonEmpty(node.password))
+		ob.password = '' + node.password;
 }
 
 function compileRawNode(label, rawText) {
@@ -354,17 +368,10 @@ function compileNode(node) {
 
 	const server = requireServer(node.server, label);
 	const port = parseNodePort(node.server_port, label);
+	let ob;
 
 	if (t == 'hysteria2') {
-		if (!nonEmpty(node.password))
-			fail(label + ': password is required.');
-		const ob = {
-			name: label,
-			type: 'hysteria2',
-			server,
-			port,
-			password: '' + node.password
-		};
+		ob = { name: label, type: 'hysteria2', server, port, password: requirePassword(node, label) };
 		if (nonEmpty(node.server_ports)) {
 			const ranges = map(splitTokens(node.server_ports), tok =>
 				parsePortRange(tok, '-', false) || fail(label + ': invalid port hopping entry "' + tok + '".'));
@@ -380,8 +387,7 @@ function compileNode(node) {
 					ob['hop-interval'] = hopSec;
 			}
 		}
-		const up = int(node.up_mbps ?? 0);
-		const down = int(node.down_mbps ?? 0);
+		const up = int(node.up_mbps ?? 0), down = int(node.down_mbps ?? 0);
 		if (up > 0) ob.up = sprintf('%d Mbps', up);
 		if (down > 0) ob.down = sprintf('%d Mbps', down);
 		if (node.obfs_type == 'salamander') {
@@ -391,20 +397,8 @@ function compileNode(node) {
 			ob['obfs-password'] = '' + node.obfs_password;
 		}
 		applyMihomoTlsFields(ob, node, 'sni', false);
-		return { name: label, kind: 'json', data: ob };
-	}
-
-	const applyTfo = ob => {
-		if (node.tcp_fast_open == '1')
-			ob.tfo = true;
-		return ob;
-	};
-
-	if (t == 'vless') {
-		const uuid = trim('' + (node.uuid ?? ''));
-		if (!length(uuid))
-			fail(label + ': UUID is required.');
-		const ob = { name: label, type: 'vless', server, port, uuid, udp: true };
+	} else if (t == 'vless') {
+		ob = { name: label, type: 'vless', server, port, uuid: requireUuid(node, label), udp: true };
 		const sec = lc(trim('' + (node.security ?? 'tls'))) || 'tls';
 		const tr = lc(trim('' + (node.transport ?? 'tcp'))) || 'tcp';
 		if (nonEmpty(node.flow)) {
@@ -441,36 +435,17 @@ function compileNode(node) {
 		} else {
 			ob.tls = false;
 		}
-		return { name: label, kind: 'json', data: applyTfo(ob) };
-	}
-
-	if (t == 'trojan') {
-		if (!nonEmpty(node.password))
-			fail(label + ': password is required.');
-		const ob = { name: label, type: 'trojan', server, port, password: '' + node.password, udp: true };
+	} else if (t == 'trojan') {
+		ob = { name: label, type: 'trojan', server, port, password: requirePassword(node, label), udp: true };
 		applyMihomoTransport(ob, node, label);
 		applyMihomoTlsFields(ob, node, 'sni', true);
-		return { name: label, kind: 'json', data: applyTfo(ob) };
-	}
-
-	if (t == 'shadowsocks') {
+	} else if (t == 'shadowsocks') {
 		const cipher = trim('' + (node.method ?? ''));
 		if (!length(cipher))
 			fail(label + ': encryption method is required.');
-		if (!nonEmpty(node.password))
-			fail(label + ': password is required.');
-		return {
-			name: label,
-			kind: 'json',
-			data: applyTfo({ name: label, type: 'ss', server, port, cipher, password: '' + node.password, udp: true })
-		};
-	}
-
-	if (t == 'tuic') {
-		const uuid = trim('' + (node.uuid ?? ''));
-		if (!length(uuid))
-			fail(label + ': UUID is required.');
-		const ob = { name: label, type: 'tuic', server, port, uuid, udp: true };
+		ob = { name: label, type: 'ss', server, port, cipher, password: requirePassword(node, label), udp: true };
+	} else if (t == 'tuic') {
+		ob = { name: label, type: 'tuic', server, port, uuid: requireUuid(node, label), udp: true };
 		if (nonEmpty(node.password))
 			ob.password = '' + node.password;
 		if (nonEmpty(node.congestion_control))
@@ -480,13 +455,8 @@ function compileNode(node) {
 		if (node.zero_rtt_handshake == '1')
 			ob['reduce-rtt'] = true;
 		applyMihomoTlsFields(ob, node, 'sni', false);
-		return { name: label, kind: 'json', data: ob };
-	}
-
-	if (t == 'anytls') {
-		if (!nonEmpty(node.password))
-			fail(label + ': password is required.');
-		const ob = { name: label, type: 'anytls', server, port, password: '' + node.password, udp: true };
+	} else if (t == 'anytls') {
+		ob = { name: label, type: 'anytls', server, port, password: requirePassword(node, label), udp: true };
 		const checkSec = parseSeconds(node.idle_session_check_interval, 1, label, 'idle check interval');
 		if (checkSec != null)
 			ob['idle-session-check-interval'] = checkSec;
@@ -497,32 +467,23 @@ function compileNode(node) {
 		if (minIdle > 0)
 			ob['min-idle-session'] = minIdle;
 		applyMihomoTlsFields(ob, node, 'sni', true);
-		return { name: label, kind: 'json', data: applyTfo(ob) };
-	}
-
-	if (t == 'socks') {
-		const ob = { name: label, type: 'socks5', server, port, udp: true };
-		if (nonEmpty(node.username))
-			ob.username = '' + node.username;
-		if (nonEmpty(node.password))
-			ob.password = '' + node.password;
-		return { name: label, kind: 'json', data: applyTfo(ob) };
-	}
-
-	if (t == 'http') {
-		const ob = { name: label, type: 'http', server, port };
-		if (nonEmpty(node.username))
-			ob.username = '' + node.username;
-		if (nonEmpty(node.password))
-			ob.password = '' + node.password;
+	} else if (t == 'socks') {
+		ob = { name: label, type: 'socks5', server, port, udp: true };
+		applyAuth(ob, node);
+	} else if (t == 'http') {
+		ob = { name: label, type: 'http', server, port };
+		applyAuth(ob, node);
 		if (node.tls == '1') {
 			ob.tls = true;
 			applyMihomoTlsFields(ob, node, 'sni', false);
 		}
-		return { name: label, kind: 'json', data: applyTfo(ob) };
+	} else {
+		fail(label + ': unsupported protocol "' + t + '".');
 	}
 
-	fail(label + ': unsupported protocol "' + t + '".');
+	if (t != 'hysteria2' && t != 'tuic' && node.tcp_fast_open == '1')
+		ob.tfo = true;
+	return { name: label, kind: 'json', data: ob };
 }
 
 function compileSubscription(sub, nodeNameMap) {
@@ -813,19 +774,19 @@ function collectSources(uci, ov, checkSkeleton) {
 	return { nodes: compiledNodes, subs: compiledSubs };
 }
 
+function emitSetRules(lines, setObj, prefix, action) {
+	if (length(setObj.macs)) push(lines, '\t\tether saddr @' + prefix + '_mac ' + action);
+	if (length(setObj.ip4s)) push(lines, '\t\tip saddr @' + prefix + '_ip4 ' + action);
+	if (length(setObj.ip6s)) push(lines, '\t\tip6 saddr @' + prefix + '_ip6 ' + action);
+}
+
 function emitAclDispatch(lines, aclMode, acl, gcl, targetChain) {
 	if (aclMode == 'bypass') {
-		if (length(acl.macs)) push(lines, '\t\tether saddr @acl_mac return');
-		if (length(acl.ip4s)) push(lines, '\t\tip saddr @acl_ip4 return');
-		if (length(acl.ip6s)) push(lines, '\t\tip6 saddr @acl_ip6 return');
+		emitSetRules(lines, acl, 'acl', 'return');
 		push(lines, '\t\tgoto ' + targetChain);
 	} else if (aclMode == 'proxy') {
-		if (length(acl.macs)) push(lines, '\t\tether saddr @acl_mac goto ' + targetChain);
-		if (length(acl.ip4s)) push(lines, '\t\tip saddr @acl_ip4 goto ' + targetChain);
-		if (length(acl.ip6s)) push(lines, '\t\tip6 saddr @acl_ip6 goto ' + targetChain);
-		if (length(gcl.macs)) push(lines, '\t\tether saddr @global_mac goto ' + targetChain);
-		if (length(gcl.ip4s)) push(lines, '\t\tip saddr @global_ip4 goto ' + targetChain);
-		if (length(gcl.ip6s)) push(lines, '\t\tip6 saddr @global_ip6 goto ' + targetChain);
+		emitSetRules(lines, acl, 'acl', 'goto ' + targetChain);
+		emitSetRules(lines, gcl, 'global', 'goto ' + targetChain);
 	} else {
 		push(lines, '\t\tgoto ' + targetChain);
 	}
@@ -843,15 +804,14 @@ function writeFirewall(uci, info, proxyMode, tproxyPort, tunDev, coreMark, ipv6S
 
 	// LAN interfaces
 	const bus = connect();
+	const isValidLanDev = dev => dev != '' && dev != 'lo' && dev != tunDev && dev != 'singgate0' && match(dev, /^[a-zA-Z0-9_.:@-]+$/) != null;
 	let rawIfaces = splitTokens(uci.get('mimogate', 'config', 'listen_interfaces'));
 	if (!length(rawIfaces)) {
 		const lan = bus?.call('network.interface.lan', 'status');
 		if (lan?.l3_device)
 			rawIfaces = [ lan.l3_device ];
 	}
-	const lanDevs = unique(filter(rawIfaces, dev =>
-		dev != 'lo' && dev != tunDev && dev != 'singgate0' && match(dev, /^[a-zA-Z0-9_.:@-]+$/) != null
-	));
+	const lanDevs = unique(filter(rawIfaces, isValidLanDev));
 	if (!length(lanDevs))
 		fail('No valid LAN listen interface found.');
 	const lanDevExpr = join(', ', map(lanDevs, d => '"' + d + '"'));
@@ -877,12 +837,8 @@ function writeFirewall(uci, info, proxyMode, tproxyPort, tunDev, coreMark, ipv6S
 						}
 					}
 				}
-				if (isWan)
-					continue;
 				const dev = iface?.l3_device || '';
-				if (dev == '' || dev == 'lo' || dev == tunDev || dev == 'singgate0' || !match(dev, /^[a-zA-Z0-9_.:@-]+$/))
-					continue;
-				if (lanLookup[dev])
+				if (isWan || !isValidLanDev(dev) || lanLookup[dev])
 					continue;
 				lanLookup[dev] = true;
 				push(unselectedDevs, dev);
@@ -997,9 +953,7 @@ function writeFirewall(uci, info, proxyMode, tproxyPort, tunDev, coreMark, ipv6S
 		'\t\tudp dport { 67, 68, 546, 547 } return'
 	);
 	if (hasAnyPort) {
-		if (length(gcl.macs)) push(lines, '\t\tether saddr @global_mac goto bypass_global');
-		if (length(gcl.ip4s)) push(lines, '\t\tip saddr @global_ip4 goto bypass_global');
-		if (length(gcl.ip6s)) push(lines, '\t\tip6 saddr @global_ip6 goto bypass_global');
+		emitSetRules(lines, gcl, 'global', 'goto bypass_global');
 		if (info.fakeIp4) push(lines, '\t\tip daddr ' + info.fakeIp4 + ' goto bypass');
 		if (info.fakeIp6) push(lines, '\t\tip6 daddr ' + info.fakeIp6 + ' goto bypass');
 		push(lines, '\t\tth dport @ports goto bypass');
@@ -1045,61 +999,41 @@ function writeFirewall(uci, info, proxyMode, tproxyPort, tunDev, coreMark, ipv6S
 		push(lines, '\t}');
 	}
 
-	const hasAclDns4 = (aclMode == 'proxy') || (aclMode == 'bypass' && (length(acl.macs) > 0 || length(acl.ip4s) > 0));
-	const hasAclDns6 = (aclMode == 'proxy') || (aclMode == 'bypass' && (length(acl.macs) > 0 || length(acl.ip6s) > 0));
-
-	if (info.dnsPort >= 1 && (hasAclDns4 || length(unselectedDevs) > 0)) {
+	const emitDnsBypassChain = (name, hookDef, nfproto, ipSet, ipExpr, localOnly, hasAclDns, verdict) => {
+		if (info.dnsPort < 1 || (!hasAclDns && !length(unselectedDevs)))
+			return;
 		push(lines,
-			'\tchain dns_bypass {',
-			'\t\ttype nat hook prerouting priority dstnat - 5; policy accept;',
-			'\t\tmeta nfproto != ipv4 return',
-			'\t\tmeta l4proto != { tcp, udp } return',
-			'\t\tth dport != 53 return',
-			'\t\tfib daddr type != local return'
-		);
-		if (length(unselectedDevs) > 0)
-			push(lines, '\t\tiifname { ' + unselectedExpr + ' } dnat ip to ' + directDns);
-		if (hasAclDns4) {
-			push(lines, '\t\tiifname != { ' + lanDevExpr + ' } return');
-			if (aclMode == 'bypass') {
-				if (length(acl.macs)) push(lines, '\t\tether saddr @acl_mac dnat ip to ' + directDns);
-				if (length(acl.ip4s)) push(lines, '\t\tip saddr @acl_ip4 dnat ip to ' + directDns);
-			} else {
-				if (length(acl.macs)) push(lines, '\t\tether saddr @acl_mac return');
-				if (length(acl.ip4s)) push(lines, '\t\tip saddr @acl_ip4 return');
-				if (length(gcl.macs)) push(lines, '\t\tether saddr @global_mac return');
-				if (length(gcl.ip4s)) push(lines, '\t\tip saddr @global_ip4 return');
-				push(lines, '\t\tdnat ip to ' + directDns);
-			}
-		}
-		push(lines, '\t}');
-	}
-
-	if (info.dnsPort >= 1 && (hasAclDns6 || length(unselectedDevs) > 0)) {
-		push(lines,
-			'\tchain dns_bypass6 {',
-			'\t\ttype filter hook input priority filter - 5; policy accept;',
-			'\t\tmeta nfproto != ipv6 return',
+			'\tchain ' + name + ' {',
+			'\t\t' + hookDef,
+			'\t\tmeta nfproto != ' + nfproto + ' return',
 			'\t\tmeta l4proto != { tcp, udp } return',
 			'\t\tth dport != 53 return'
 		);
+		if (localOnly)
+			push(lines, '\t\tfib daddr type != local return');
 		if (length(unselectedDevs) > 0)
-			push(lines, '\t\tiifname { ' + unselectedExpr + ' } reject');
-		if (hasAclDns6) {
+			push(lines, '\t\tiifname { ' + unselectedExpr + ' } ' + verdict);
+		if (hasAclDns) {
+			const ipKey = ipSet + 's';
 			push(lines, '\t\tiifname != { ' + lanDevExpr + ' } return');
 			if (aclMode == 'bypass') {
-				if (length(acl.macs)) push(lines, '\t\tether saddr @acl_mac reject');
-				if (length(acl.ip6s)) push(lines, '\t\tip6 saddr @acl_ip6 reject');
+				if (length(acl.macs)) push(lines, '\t\tether saddr @acl_mac ' + verdict);
+				if (length(acl[ipKey])) push(lines, '\t\t' + ipExpr + ' saddr @acl_' + ipSet + ' ' + verdict);
 			} else {
 				if (length(acl.macs)) push(lines, '\t\tether saddr @acl_mac return');
-				if (length(acl.ip6s)) push(lines, '\t\tip6 saddr @acl_ip6 return');
+				if (length(acl[ipKey])) push(lines, '\t\t' + ipExpr + ' saddr @acl_' + ipSet + ' return');
 				if (length(gcl.macs)) push(lines, '\t\tether saddr @global_mac return');
-				if (length(gcl.ip6s)) push(lines, '\t\tip6 saddr @global_ip6 return');
-				push(lines, '\t\treject');
+				if (length(gcl[ipKey])) push(lines, '\t\t' + ipExpr + ' saddr @global_' + ipSet + ' return');
+				push(lines, '\t\t' + verdict);
 			}
 		}
 		push(lines, '\t}');
-	}
+	};
+
+	const hasAclDns4 = (aclMode == 'proxy') || (aclMode == 'bypass' && (length(acl.macs) > 0 || length(acl.ip4s) > 0));
+	const hasAclDns6 = (aclMode == 'proxy') || (aclMode == 'bypass' && (length(acl.macs) > 0 || length(acl.ip6s) > 0));
+	emitDnsBypassChain('dns_bypass', 'type nat hook prerouting priority dstnat - 5; policy accept;', 'ipv4', 'ip4', 'ip', true, hasAclDns4, 'dnat ip to ' + directDns);
+	emitDnsBypassChain('dns_bypass6', 'type filter hook input priority filter - 5; policy accept;', 'ipv6', 'ip6', 'ip6', false, hasAclDns6, 'reject');
 
 	const outChain = (proxyMode == 'tproxy') ? 'bypass_out' : 'bypass';
 	push(lines,
@@ -1141,6 +1075,15 @@ function writeFirewall(uci, info, proxyMode, tproxyPort, tunDev, coreMark, ipv6S
 	print(sprintf("PROXY_MODE='%s'\nIPV6_ENABLE=%d\nDNS_PORT=%d\n",
 		proxyMode, ipv6Enable, info.dnsPort));
 }
+
+const FORBIDDEN_YAML_KEYS = [
+	[ /^proxies:([ \t]|$)/, 'Proxy nodes are managed on the Node management page. Remove proxies from the YAML configuration.' ],
+	[ /^proxy-providers:([ \t]|$)/, 'Subscriptions are managed on the Node management page. Remove proxy-providers from the YAML configuration.' ],
+	[ /^(tproxy-port|tun):([ \t]|$)/, 'TProxy and TUN settings are managed on the Proxy settings page. Remove tproxy-port and tun from the YAML configuration.' ],
+	[ /^log-level:([ \t]|$)/, 'Log settings are managed on the Status & logs page. Remove log-level from the YAML configuration.' ],
+	[ /^(external-controller(-tls)?|external-ui(-url)?|secret):([ \t]|$)/, 'Dashboard settings are managed on the Proxy settings page. Remove external-controller, external-ui, and secret from the YAML configuration.' ],
+	[ /^routing-mark:([ \t]|$)/, 'routing-mark is managed automatically by MimoGate. Remove it from the YAML configuration.' ]
+];
 
 function cmdPrepare(src, dst, opts) {
 	const raw = fs.readfile(src);
@@ -1222,18 +1165,10 @@ function cmdPrepare(src, dst, opts) {
 				flushPendingRules('  ');
 				inRulesSec = false;
 			}
-			if (match(line, /^proxies:([ \t]|$)/))
-				fail('Proxy nodes are managed on the Node management page. Remove proxies from the YAML configuration.');
-			if (match(line, /^proxy-providers:([ \t]|$)/))
-				fail('Subscriptions are managed on the Node management page. Remove proxy-providers from the YAML configuration.');
-			if (match(line, /^(tproxy-port|tun):([ \t]|$)/))
-				fail('TProxy and TUN settings are managed on the Proxy settings page. Remove tproxy-port and tun from the YAML configuration.');
-			if (match(line, /^log-level:([ \t]|$)/))
-				fail('Log settings are managed on the Status & logs page. Remove log-level from the YAML configuration.');
-			if (match(line, /^(external-controller(-tls)?|external-ui(-url)?|secret):([ \t]|$)/))
-				fail('Dashboard settings are managed on the Proxy settings page. Remove external-controller, external-ui, and secret from the YAML configuration.');
-			if (match(line, /^routing-mark:([ \t]|$)/))
-				fail('routing-mark is managed automatically by MimoGate. Remove it from the YAML configuration.');
+			for (let rule in FORBIDDEN_YAML_KEYS) {
+				if (match(line, rule[0]))
+					fail(rule[1]);
+			}
 		}
 
 		let m;
@@ -1364,40 +1299,13 @@ function cmdPrepare(src, dst, opts) {
 	if (!info.hasProxyGroups) {
 		const nodeNames = map(sources.nodes, n => n.name);
 		const subNames = map(sources.subs, s => s.name);
-		const nCount = length(nodeNames);
-		const sCount = length(subNames);
-		const groups = [];
-
-		if (nCount > 0 && sCount == 0) {
-			push(groups, {
-				name: 'main-out',
-				type: 'select',
-				proxies: nodeNames
-			});
-		} else {
-			push(groups, {
-				name: 'main-out',
-				type: 'select',
-				proxies: nCount > 0 ? [ 'manual', 'auto' ] : [ 'auto' ]
-			});
-			if (nCount > 0) {
-				push(groups, {
-					name: 'manual',
-					type: 'select',
-					proxies: nodeNames
-				});
-			}
-			push(groups, {
-				name: 'auto',
-				type: 'url-test',
-				use: subNames,
-				url: DEFAULT_HEALTH_URL,
-				interval: 300,
-				tolerance: 50,
-				lazy: true
-			});
+		const hasNodes = length(nodeNames) > 0, hasSubs = length(subNames) > 0;
+		const groups = [ { name: 'main-out', type: 'select', proxies: hasSubs ? (hasNodes ? [ 'manual', 'auto' ] : [ 'auto' ]) : nodeNames } ];
+		if (hasSubs) {
+			if (hasNodes)
+				push(groups, { name: 'manual', type: 'select', proxies: nodeNames });
+			push(groups, { name: 'auto', type: 'url-test', use: subNames, url: DEFAULT_HEALTH_URL, interval: 300, tolerance: 50, lazy: true });
 		}
-
 		push(out, 'proxy-groups:');
 		for (let g in groups)
 			push(out, '  - ' + sprintf('%J', g));
@@ -1442,20 +1350,14 @@ function cmdBuildCnNft(src, dst) {
 	if (!length(v4) || !length(v6))
 		fail('Mainland China address list is missing IPv4 or IPv6 ranges.');
 
-	const lines = [
-		'table inet mimogate {',
-		'\tset cn4 {',
-		'\t\ttype ipv4_addr',
-		'\t\tflags interval',
-		'\t\tauto-merge',
-		'\t\telements = {'
-	];
-	for (let i = 0; i < length(v4); i++)
-		push(lines, '\t\t\t' + v4[i] + (i + 1 < length(v4) ? ',' : ''));
-	push(lines, '\t\t}', '\t}', '\tset cn6 {', '\t\ttype ipv6_addr', '\t\tflags interval', '\t\tauto-merge', '\t\telements = {');
-	for (let i = 0; i < length(v6); i++)
-		push(lines, '\t\t\t' + v6[i] + (i + 1 < length(v6) ? ',' : ''));
-	push(lines, '\t\t}', '\t}', '}', '');
+	const lines = [ 'table inet mimogate {' ];
+	for (let spec in [ [ 'cn4', 'ipv4_addr', v4 ], [ 'cn6', 'ipv6_addr', v6 ] ]) {
+		push(lines, '\tset ' + spec[0] + ' {', '\t\ttype ' + spec[1], '\t\tflags interval', '\t\tauto-merge', '\t\telements = {');
+		for (let i = 0; i < length(spec[2]); i++)
+			push(lines, '\t\t\t' + spec[2][i] + (i + 1 < length(spec[2]) ? ',' : ''));
+		push(lines, '\t\t}', '\t}');
+	}
+	push(lines, '}', '');
 
 	const content = join('\n', lines);
 	if (fs.writefile(dst, content) != length(content))

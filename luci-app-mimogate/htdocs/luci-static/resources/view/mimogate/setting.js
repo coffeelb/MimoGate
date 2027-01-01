@@ -230,17 +230,23 @@ return view.extend({
 		s.tab('general', _('Basic settings'));
 		s.tab('access', _('Access control'));
 
-		let o;
-		o = s.taboption('general', form.Flag, 'enabled', _('Proxy switch'),
-			_('Enable MimoGate and start on boot.'));
-		o.rmempty = false;
+		const addTabOpt = (tab, cls, name, title, cfg, desc) => {
+			const opt = desc ? s.taboption(tab, cls, name, title, desc) : s.taboption(tab, cls, name, title);
+			for (const k of [ 'rmempty', 'optional', 'retain', 'default', 'datatype', 'placeholder', 'password', 'inputstyle', 'inputtitle', 'onclick', 'cfgvalue', 'validate', 'write' ]) {
+				if (cfg?.[k] !== undefined) opt[k] = cfg[k];
+			}
+			for (const item of cfg?.values || [])
+				Array.isArray(item) ? opt.value(item[0], item[1]) : opt.value(item);
+			for (const d of cfg?.depends || [])
+				Array.isArray(d) ? opt.depends(d[0], d[1]) : opt.depends(d);
+			return opt;
+		};
 
-		o = s.taboption('general', form.ListValue, 'inbound_mode', _('Inbound mode'),
-			_('Select transparent proxy inbound mode.'));
-		o.value('tun', 'TUN');
-		o.value('tproxy', 'TProxy');
-		o.default = 'tun';
-		o.rmempty = false;
+		addTabOpt('general', form.Flag, 'enabled', _('Proxy switch'), { rmempty: false },
+			_('Enable MimoGate and start on boot.'));
+		addTabOpt('general', form.ListValue, 'inbound_mode', _('Inbound mode'), {
+			default: 'tun', rmempty: false, values: [[ 'tun', 'TUN' ], [ 'tproxy', 'TProxy' ]]
+		}, _('Select transparent proxy inbound mode.'));
 
 		const parsePortSpec = p => {
 			const m = String(p || '').trim().match(/^(\d+)(?:-(\d+))?$/);
@@ -249,66 +255,48 @@ return view.extend({
 			if (a < 1 || b < 1 || a > 65535 || b > 65535 || a > b) return null;
 			return a === b ? String(a) : `${a}-${b}`;
 		};
-		o = s.taboption('general', form.Value, 'ports', _('Routing ports'),
-			_('Specify ports or ranges (e.g. 1-65535) to proxy, separated by commas.'));
-		o.rmempty = false;
-		o.validate = (section_id, value) => {
-			if (!section_id) return true;
-			const parts = String(value || '').split(',');
-			return parts.length && parts.every(parsePortSpec)
-				? true : _('Enter ports or ranges (1-65535) separated by ASCII commas (,).');
-		};
-		o.write = (section_id, value) => {
-			const ports = [ ...new Set(String(value || '').split(',').map(parsePortSpec).filter(Boolean)) ];
-			uci.set('mimogate', section_id, 'ports', ports.join(', '));
-		};
+		addTabOpt('general', form.Value, 'ports', _('Routing ports'), {
+			rmempty: false,
+			validate: (section_id, value) => {
+				if (!section_id) return true;
+				const parts = String(value || '').split(',');
+				return parts.length && parts.every(parsePortSpec)
+					? true : _('Enter ports or ranges (1-65535) separated by ASCII commas (,).');
+			},
+			write: (section_id, value) => {
+				const ports = [ ...new Set(String(value || '').split(',').map(parsePortSpec).filter(Boolean)) ];
+				uci.set('mimogate', section_id, 'ports', ports.join(', '));
+			}
+		}, _('Specify ports or ranges (e.g. 1-65535) to proxy, separated by commas.'));
 
-		o = s.taboption('general', form.Flag, 'panel_enabled', _('Dashboard'),
+		addTabOpt('general', form.Flag, 'panel_enabled', _('Dashboard'), { rmempty: false },
 			_('Dashboard assets are downloaded automatically on first use.'));
-		o.rmempty = false;
-
-		o = s.taboption('general', form.Value, 'panel_port', _('Listen port'));
-		o.datatype = 'range(1,65535)';
-		o.default = '9090';
-		o.placeholder = '9090';
-		o.rmempty = false;
-		o.retain = true;
-		o.depends('panel_enabled', '1');
-
-		o = s.taboption('general', form.Value, 'panel_secret', _('Access secret'),
-			_('Used to authenticate panel API access. It is recommended to set a custom secret instead of the default.'));
-		o.password = true;
-		o.retain = true;
-		o.depends('panel_enabled', '1');
-
-		o = s.taboption('general', form.Button, '_open_panel', _('Web UI'));
-		o.inputstyle = 'action';
-		o.inputtitle = _('Open', 'Dashboard');
-		o.depends('panel_enabled', '1');
-		o.onclick = function(ev, section_id) {
-			const port = (this.section.formvalue(section_id, 'panel_port') || '9090').trim();
-			const host = location.hostname.includes(':') && !location.hostname.startsWith('[')
-				? '[' + location.hostname + ']' : location.hostname;
-			window.open('http://' + host + ':' + port + '/ui/', '_blank', 'noopener,noreferrer');
-		};
-
-		o = s.taboption('general', form.Flag, 'ipv6_support', _('IPv6 support'),
+		addTabOpt('general', form.Value, 'panel_port', _('Listen port'), {
+			datatype: 'range(1,65535)', default: '9090', placeholder: '9090', rmempty: false, retain: true,
+			depends: [[ 'panel_enabled', '1' ]]
+		});
+		addTabOpt('general', form.Value, 'panel_secret', _('Access secret'), {
+			password: true, retain: true, depends: [[ 'panel_enabled', '1' ]]
+		}, _('Used to authenticate panel API access. It is recommended to set a custom secret instead of the default.'));
+		addTabOpt('general', form.Button, '_open_panel', _('Web UI'), {
+			inputstyle: 'action', inputtitle: _('Open', 'Dashboard'), depends: [[ 'panel_enabled', '1' ]],
+			onclick: function(ev, section_id) {
+				const port = (this.section.formvalue(section_id, 'panel_port') || '9090').trim();
+				const host = location.hostname.includes(':') && !location.hostname.startsWith('[')
+					? '[' + location.hostname + ']' : location.hostname;
+				window.open('http://' + host + ':' + port + '/ui/', '_blank', 'noopener,noreferrer');
+			}
+		});
+		addTabOpt('general', form.Flag, 'ipv6_support', _('IPv6 support'), { default: '1', rmempty: false },
 			_('Flexibly handle IPv6 traffic together with your configuration.'));
-		o.default = '1';
-		o.rmempty = false;
-
-		o = s.taboption('general', form.Flag, 'quic_reject', _('Reject QUIC'),
+		addTabOpt('general', form.Flag, 'quic_reject', _('Reject QUIC'), { default: '1', rmempty: false },
 			_('Rejects proxied QUIC (UDP 80/443) so applications fall back to TCP immediately. Direct traffic is unaffected.'));
-		o.default = '1';
-		o.rmempty = false;
-
-		o = s.taboption('general', form.DummyValue, '_update_cn', _('Mainland China IP'),
+		addTabOpt('general', form.DummyValue, '_update_cn', _('Mainland China IP'), { cfgvalue: createUpdateCnWidget },
 			_('Updates are saved to cache and take effect the next time MimoGate starts.'));
-		o.cfgvalue = createUpdateCnWidget;
 
-		o = s.taboption('access', form.MultiValue, 'listen_interfaces', _('Listen interfaces'),
-			_('Select LAN/VLAN interfaces to proxy.'));
 		const seenDevs = new Set();
+		const lanValues = [];
+		let lanDefault = null;
 		for (const iface of ifaces || []) {
 			const dev = iface?.l3_device || iface?.device;
 			const name = iface?.interface || '';
@@ -317,58 +305,49 @@ return view.extend({
 			    (iface?.route || []).some(r => r?.mask === 0))
 				continue;
 			seenDevs.add(dev);
-			const label = name ? '%s (%s)'.format(dev, name) : dev;
 			if (name === 'lan')
-				o.default = dev;
-			o.value(dev, label);
+				lanDefault = dev;
+			lanValues.push([ dev, name ? '%s (%s)'.format(dev, name) : dev ]);
 		}
 		if (!seenDevs.size) {
 			seenDevs.add('br-lan');
-			o.value('br-lan', 'br-lan (lan)');
-			o.default = 'br-lan';
+			lanValues.push([ 'br-lan', 'br-lan (lan)' ]);
+			lanDefault = 'br-lan';
 		}
 		const savedLan = uci.get('mimogate', 'config', 'listen_interfaces');
 		for (const raw of Array.isArray(savedLan) ? savedLan : (savedLan ? String(savedLan).split(/[\s,]+/) : [])) {
 			const dev = String(raw || '').trim();
 			if (dev && !seenDevs.has(dev)) {
 				seenDevs.add(dev);
-				o.value(dev, dev);
+				lanValues.push([ dev, dev ]);
 			}
 		}
-		o.optional = false;
-		o.rmempty = false;
+		addTabOpt('access', form.MultiValue, 'listen_interfaces', _('Listen interfaces'), {
+			values: lanValues, default: lanDefault ?? undefined, optional: false, rmempty: false
+		}, _('Select LAN/VLAN interfaces to proxy.'));
 
-		o = s.taboption('access', form.ListValue, 'acl_mode', _('Control mode'),
-			_('Control which LAN devices use Mihomo by MAC, IPv4, IPv6, or CIDR.'));
-		o.value('all', _('All LAN devices'));
-		o.value('bypass', _('Bypass listed devices'));
-		o.value('proxy', _('Proxy listed devices only'));
-		o.default = 'all';
-		o.rmempty = false;
+		addTabOpt('access', form.ListValue, 'acl_mode', _('Control mode'), {
+			default: 'all', rmempty: false,
+			values: [[ 'all', _('All LAN devices') ], [ 'bypass', _('Bypass listed devices') ], [ 'proxy', _('Proxy listed devices only') ]]
+		}, _('Control which LAN devices use Mihomo by MAC, IPv4, IPv6, or CIDR.'));
 
-		o = fwtool.addMACOption(s, 'access', 'acl_mac', _('MAC addresses'), null, hosts || {});
-		o.modalonly = false;
-		o.retain = true;
-		o.depends('acl_mode', /^(bypass|proxy)$/);
+		const aclDeps = [ 'acl_mode', /^(bypass|proxy)$/ ];
+		const setAclOpt = (opt, datatype, dep) => {
+			if (datatype) opt.datatype = datatype;
+			opt.modalonly = false;
+			opt.retain = true;
+			Array.isArray(dep) ? opt.depends(dep[0], dep[1]) : opt.depends(dep);
+		};
+		setAclOpt(fwtool.addMACOption(s, 'access', 'acl_mac', _('MAC addresses'), null, hosts || {}), null, aclDeps);
+		setAclOpt(fwtool.addIPOption(s, 'access', 'acl_ipv4', _('IPv4 addresses'), null, 'ipv4', hosts || {}, true), 'or(ip4addr, cidr4)', aclDeps);
+		setAclOpt(fwtool.addIPOption(s, 'access', 'acl_ipv6', _('IPv6 addresses'), null, 'ipv6', hosts || {}, true), 'or(ip6addr, cidr6)', { 'acl_mode': /^(bypass|proxy)$/, 'ipv6_support': '1' });
 
-		o = fwtool.addIPOption(s, 'access', 'acl_ipv4', _('IPv4 addresses'), null, 'ipv4', hosts || {}, true);
-		o.datatype = 'or(ip4addr, cidr4)';
-		o.modalonly = false;
-		o.retain = true;
-		o.depends('acl_mode', /^(bypass|proxy)$/);
-
-		o = fwtool.addIPOption(s, 'access', 'acl_ipv6', _('IPv6 addresses'), null, 'ipv6', hosts || {}, true);
-		o.datatype = 'or(ip6addr, cidr6)';
-		o.modalonly = false;
-		o.retain = true;
-		o.depends({ 'acl_mode': /^(bypass|proxy)$/, 'ipv6_support': '1' });
-
-		o = fwtool.addMACOption(s, 'access', 'global_clients', _('Global proxy clients'),
+		const gclOpt = fwtool.addMACOption(s, 'access', 'global_clients', _('Global proxy clients'),
 			_('Skip mainland bypass rules and force all public TCP/UDP traffic via proxy for listed devices (IPv4, IPv6, CIDR, or MAC; prefer IP/CIDR so Mihomo rules also bypass mainland routing). Leave empty to disable.'), hosts || {});
-		o.datatype = 'or(macaddr, ip4addr, cidr4, ip6addr, cidr6)';
-		o.modalonly = false;
-		o.optional = true;
-		o.placeholder = _('-- add MAC or IP --');
+		Object.assign(gclOpt, {
+			datatype: 'or(macaddr, ip4addr, cidr4, ip6addr, cidr6)',
+			modalonly: false, optional: true, placeholder: _('-- add MAC or IP --')
+		});
 
 		this.handleSave = (ev) => {
 			if (s.formvalue('config', 'acl_mode') === 'bypass') {
@@ -380,29 +359,28 @@ return view.extend({
 					return Promise.reject(new Error(_('Conflicts with bypass list: %s').format(conflict)));
 			}
 			return m.save(async () => {
-				if (uci.get('mimogate', 'config', 'enabled') !== '1')
+				const cfg = uci.get('mimogate', 'config') || {};
+				if (cfg.enabled !== '1')
 					return;
 				const nodes = uci.sections('mimogate', 'node');
 				const subs = uci.sections('mimogate', 'subscription');
-				const hasEnabled = nodes.some(n => n.enabled !== '0') || subs.some(sb => sb.enabled !== '0');
-				if (!hasEnabled)
+				if (!nodes.some(n => n.enabled !== '0') && !subs.some(sb => sb.enabled !== '0'))
 					throw new Error(_('Enable at least one proxy node or subscription on the Node management page first.'));
-				const payload = JSON.stringify({
-					inbound_mode: uci.get('mimogate', 'config', 'inbound_mode') || 'tun',
-					panel_enabled: uci.get('mimogate', 'config', 'panel_enabled') || '0',
-					panel_port: uci.get('mimogate', 'config', 'panel_port') || '9090',
-					panel_secret: uci.get('mimogate', 'config', 'panel_secret') || '',
-					log_level: uci.get('mimogate', 'config', 'log_level') || 'warning',
-					ipv6_support: uci.get('mimogate', 'config', 'ipv6_support') ?? '1',
-					acl_mode: uci.get('mimogate', 'config', 'acl_mode') || 'all',
-					acl_mac: uci.get('mimogate', 'config', 'acl_mac') || [],
-					acl_ipv4: uci.get('mimogate', 'config', 'acl_ipv4') || [],
-					acl_ipv6: uci.get('mimogate', 'config', 'acl_ipv6') || [],
-					global_clients: uci.get('mimogate', 'config', 'global_clients') || [],
+				const chk = await checkNodes(JSON.stringify({
+					inbound_mode: cfg.inbound_mode || 'tun',
+					panel_enabled: cfg.panel_enabled || '0',
+					panel_port: cfg.panel_port || '9090',
+					panel_secret: cfg.panel_secret || '',
+					log_level: cfg.log_level || 'warning',
+					ipv6_support: cfg.ipv6_support ?? '1',
+					acl_mode: cfg.acl_mode || 'all',
+					acl_mac: cfg.acl_mac || [],
+					acl_ipv4: cfg.acl_ipv4 || [],
+					acl_ipv6: cfg.acl_ipv6 || [],
+					global_clients: cfg.global_clients || [],
 					nodes,
 					subscriptions: subs
-				});
-				const chk = await checkNodes(payload);
+				}));
 				if (!chk?.ok)
 					throw new Error(rpcError(chk, _('Configuration validation failed.')));
 			});

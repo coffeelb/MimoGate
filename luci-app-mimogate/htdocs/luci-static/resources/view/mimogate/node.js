@@ -84,31 +84,28 @@ function parseQuery(qs) {
 	return out;
 }
 
+const isTruthy = v => [ '1', 'true', 'yes', 'on' ].includes(String(v || '').toLowerCase());
+const setIf = (obj, key, val) => { if (val) obj[key] = val; };
+
 function applyTransport(node, qVal) {
 	const tr = qVal([ 'type', 'transport' ]).toLowerCase();
-	if (tr === 'ws' || tr === 'grpc' || tr === 'httpupgrade') {
+	if (tr === 'ws' || tr === 'httpupgrade') {
 		node.transport = tr;
-		if (tr === 'ws') {
-			if (qVal([ 'path' ])) node.ws_path = qVal([ 'path' ]);
-			if (qVal([ 'host' ])) node.ws_host = qVal([ 'host' ]);
-		} else if (tr === 'grpc') {
-			if (qVal([ 'serviceName', 'service_name' ])) node.grpc_service_name = qVal([ 'serviceName', 'service_name' ]);
-		} else {
-			if (qVal([ 'path' ])) node.httpupgrade_path = qVal([ 'path' ]);
-			if (qVal([ 'host' ])) node.httpupgrade_host = qVal([ 'host' ]);
-		}
+		setIf(node, `${tr}_path`, qVal([ 'path' ]));
+		setIf(node, `${tr}_host`, qVal([ 'host' ]));
+	} else if (tr === 'grpc') {
+		node.transport = tr;
+		setIf(node, 'grpc_service_name', qVal([ 'serviceName', 'service_name' ]));
 	} else {
 		node.transport = 'tcp';
 	}
 }
 
 function applyTls(node, qVal, allowUtls, defFp) {
-	const sni = qVal([ 'sni', 'peer', 'serverName' ]);
-	if (sni) node.tls_sni = sni;
-	if ([ '1', 'true', 'yes', 'on' ].includes(qVal([ 'allowInsecure', 'allow_insecure', 'insecure' ]).toLowerCase()))
+	setIf(node, 'tls_sni', qVal([ 'sni', 'peer', 'serverName' ]));
+	if (isTruthy(qVal([ 'allowInsecure', 'allow_insecure', 'insecure' ])))
 		node.tls_insecure = '1';
-	const alpn = qVal([ 'alpn' ]);
-	if (alpn) node.tls_alpn = alpn;
+	setIf(node, 'tls_alpn', qVal([ 'alpn' ]));
 	if (!allowUtls)
 		return;
 	const fp = qVal([ 'fp', 'fingerprint' ]);
@@ -162,7 +159,6 @@ function parseShareUri(rawLine) {
 	if (qIdx >= 0) rest = rest.slice(0, qIdx);
 
 	const qVal = (keys) => keys.map(k => query[k]).find(v => v != null && v !== '') || '';
-	const isTruthy = (v) => [ '1', 'true', 'yes', 'on' ].includes(String(v || '').toLowerCase());
 
 	if (scheme === 'ss') {
 		const atIdx = rest.lastIndexOf('@');
@@ -215,18 +211,17 @@ function parseShareUri(rawLine) {
 		if (!password) throw new Error(_('Missing Hysteria2 password.'));
 		const node = makeNode('hysteria2', { password });
 		applyTls(node, qVal, false);
-		if (qVal([ 'obfs' ]).toLowerCase() === 'salamander' && qVal([ 'obfs-password', 'obfs_password' ])) {
+		const obfsPw = qVal([ 'obfs-password', 'obfs_password' ]);
+		if (qVal([ 'obfs' ]).toLowerCase() === 'salamander' && obfsPw) {
 			node.obfs_type = 'salamander';
-			node.obfs_password = qVal([ 'obfs-password', 'obfs_password' ]);
+			node.obfs_password = obfsPw;
 		}
 		const mport = qVal([ 'mport' ]);
 		if (mport) node.server_ports = mport.replace(/:/g, '-');
 		const mhop = qVal([ 'mhop' ]).replace(/[sS]$/, '');
 		if (/^\d+$/.test(mhop) && +mhop >= 5) node.hop_interval = mhop;
-		const up = parseMbps(qVal([ 'upmbps', 'up' ]));
-		const down = parseMbps(qVal([ 'downmbps', 'down' ]));
-		if (up) node.up_mbps = up;
-		if (down) node.down_mbps = down;
+		setIf(node, 'up_mbps', parseMbps(qVal([ 'upmbps', 'up' ])));
+		setIf(node, 'down_mbps', parseMbps(qVal([ 'downmbps', 'down' ])));
 		return node;
 	}
 
@@ -234,14 +229,15 @@ function parseShareUri(rawLine) {
 		const uuid = safeDecodeComponent(userinfo);
 		if (!uuid) throw new Error(_('Missing VLESS UUID.'));
 		const node = makeNode('vless', { uuid });
-		if (qVal([ 'flow' ])) node.flow = qVal([ 'flow' ]);
-		if (qVal([ 'packetEncoding', 'packet_encoding' ])) node.packet_encoding = qVal([ 'packetEncoding', 'packet_encoding' ]);
+		setIf(node, 'flow', qVal([ 'flow' ]));
+		setIf(node, 'packet_encoding', qVal([ 'packetEncoding', 'packet_encoding' ]));
 		applyTransport(node, qVal);
 		const sec = qVal([ 'security' ]).toLowerCase();
-		if (sec === 'reality' || qVal([ 'pbk', 'publicKey' ])) {
+		const pbk = qVal([ 'pbk', 'publicKey' ]);
+		if (sec === 'reality' || pbk) {
 			node.security = 'reality';
-			node.reality_public_key = qVal([ 'pbk', 'publicKey' ]);
-			if (qVal([ 'sid', 'shortId' ])) node.reality_short_id = qVal([ 'sid', 'shortId' ]);
+			node.reality_public_key = pbk;
+			setIf(node, 'reality_short_id', qVal([ 'sid', 'shortId' ]));
 			applyTls(node, qVal, true, 'chrome');
 			delete node.utls_enabled;
 		} else if (sec === 'tls') {
@@ -268,8 +264,8 @@ function parseShareUri(rawLine) {
 		if (!uuid) throw new Error(_('Missing TUIC UUID.'));
 		const node = makeNode('tuic', { uuid });
 		if (colon >= 0 && userinfo.slice(colon + 1)) node.password = safeDecodeComponent(userinfo.slice(colon + 1));
-		if (qVal([ 'congestion_control', 'congestion' ])) node.congestion_control = qVal([ 'congestion_control', 'congestion' ]);
-		if (qVal([ 'udp_relay_mode' ])) node.udp_relay_mode = qVal([ 'udp_relay_mode' ]);
+		setIf(node, 'congestion_control', qVal([ 'congestion_control', 'congestion' ]));
+		setIf(node, 'udp_relay_mode', qVal([ 'udp_relay_mode' ]));
 		if (isTruthy(qVal([ 'zero_rtt_handshake', '0rtt', 'reduce_rtt' ]))) node.zero_rtt_handshake = '1';
 		applyTls(node, qVal, false);
 		return node;
@@ -450,19 +446,34 @@ return view.extend({
 			}
 		}, _('Import share links'));
 
-		// Section 1: Custom proxy nodes
-		const s = m.section(form.GridSection, 'node', _('Custom nodes'),
-			_('Defaults to the first node (drag to reorder), or switch to another node in the dashboard with persistence. When no custom proxy-groups are written in config.yaml, custom nodes form the "manual" select group and subscriptions form the "auto" url-test group under "main-out" (only custom nodes go directly into "main-out").'));
-		s.anonymous = false;
-		s.addremove = true;
-		s.sortable = true;
-		s.cloneable = true;
-		s.nodescriptions = true;
-		s.sectiontitle = (section_id) => uci.get('mimogate', section_id, 'label') || section_id;
-		s.modaltitle = (section_id) => {
-			const lbl = uci.get('mimogate', section_id, 'label') || section_id;
-			return lbl ? _('Edit node: %s').format(lbl) : _('Node configuration');
+		const initGrid = (type, title, desc, key, editTitle, defaultTitle) => {
+			const sec = m.section(form.GridSection, type, title, desc);
+			return Object.assign(sec, {
+				anonymous: false, addremove: true, sortable: true, cloneable: true, nodescriptions: true,
+				sectiontitle: (sid) => uci.get('mimogate', sid, key) || sid,
+				modaltitle: (sid) => {
+					const nm = uci.get('mimogate', sid, key) || sid;
+					return nm ? editTitle.format(nm) : defaultTitle;
+				}
+			});
 		};
+
+		const addOpt = (sec, cls, name, title, cfg, desc) => {
+			const opt = desc ? sec.option(cls, name, title, desc) : sec.option(cls, name, title);
+			for (const k of [ 'modalonly', 'editable', 'rmempty', 'optional', 'retain', 'default', 'datatype', 'placeholder', 'password', 'ucioption', 'rows', 'monospace', 'forcewrite', 'load', 'write', 'remove', 'textvalue', 'validate' ]) {
+				if (cfg?.[k] !== undefined) opt[k] = cfg[k];
+			}
+			for (const item of cfg?.values || [])
+				Array.isArray(item) ? opt.value(item[0], item[1]) : opt.value(item);
+			for (const d of cfg?.depends || [])
+				Array.isArray(d) ? opt.depends(d[0], d[1]) : opt.depends(d);
+			return opt;
+		};
+
+		// Section 1: Custom proxy nodes
+		const s = initGrid('node', _('Custom nodes'),
+			_('Defaults to the first node (drag to reorder), or switch to another node in the dashboard with persistence. When no custom proxy-groups are written in config.yaml, custom nodes form the "manual" select group and subscriptions form the "auto" url-test group under "main-out" (only custom nodes go directly into "main-out").'),
+			'label', _('Edit node: %s'), _('Node configuration'));
 
 		const origRenderContents = s.renderContents;
 		s.renderContents = function(cfgsections, nodes) {
@@ -472,401 +483,261 @@ return view.extend({
 			return sectionEl;
 		};
 
-		const addOpt = (sec, cls, name, title, desc, cfg) => {
-			const opt = desc ? sec.option(cls, name, title, desc) : sec.option(cls, name, title);
-			if (cfg?.modalonly !== undefined) opt.modalonly = cfg.modalonly;
-			if (cfg?.editable !== undefined) opt.editable = cfg.editable;
-			if (cfg?.rmempty !== undefined) opt.rmempty = cfg.rmempty;
-			if (cfg?.optional !== undefined) opt.optional = cfg.optional;
-			if (cfg?.retain !== undefined) opt.retain = cfg.retain;
-			if (cfg?.default !== undefined) opt.default = cfg.default;
-			if (cfg?.datatype) opt.datatype = cfg.datatype;
-			if (cfg?.placeholder) opt.placeholder = cfg.placeholder;
-			if (cfg?.password) opt.password = true;
-			if (cfg?.ucioption) opt.ucioption = cfg.ucioption;
-			if (cfg?.values) {
-				for (const item of cfg.values)
-					Array.isArray(item) ? opt.value(item[0], item[1]) : opt.value(item);
+		const modal = (name, title, cfg, desc) => addOpt(s, cfg?.cls || form.Value, name, title, Object.assign({ modalonly: true }, cfg), desc);
+		const secMin = (min, msg) => (sid, v) => {
+			if (!sid || !String(v || '').trim()) return true;
+			const m = String(v).trim().match(/^(\d+)[sS]?$/);
+			return (m && +m[1] >= min) ? true : msg;
+		};
+		const positiveSec = secMin(1, _('Enter a positive number of seconds.'));
+
+		modal('label', _('Name'), {
+			rmempty: false, placeholder: _('My Node'), forcewrite: true,
+			load: (sid) => uci.get('mimogate', sid, 'label') || sid,
+			write: (sid, v) => { if (uci.get('mimogate', sid, 'label') !== v) uci.set('mimogate', sid, 'label', v); },
+			validate: (sid, value) => {
+				if (!sid) return true;
+				const v = String(value || '').trim();
+				if (!v) return _('Node name is required.');
+				if (RESERVED_NAMES.has(v.toLowerCase()))
+					return _('Reserved name cannot be used: %s').format(v);
+				for (const other of uci.sections('mimogate', 'node')) {
+					if (other['.name'] !== sid && String(other.label || '').trim() === v)
+						return _('Duplicate proxy node name: %s').format(v);
+				}
+				return true;
 			}
-			if (cfg?.depends) {
-				for (const d of cfg.depends)
-					Array.isArray(d) ? opt.depends(d[0], d[1]) : opt.depends(d);
+		});
+
+		addOpt(s, form.ListValue, 'type', _('Protocol'), {
+			rmempty: false, default: 'vless', values: Object.entries(PROTO_LABELS),
+			textvalue: (sid) => {
+				const t = (uci.get('mimogate', sid, 'type') || '').toLowerCase();
+				return PROTO_LABELS[t] || t || '—';
 			}
-			return opt;
-		};
-
-		let o;
-		o = addOpt(s, form.Value, 'label', _('Name'), null, {
-			modalonly: true, rmempty: false, placeholder: _('My Node')
 		});
-		o.forcewrite = true;
-		o.load = (section_id) => uci.get('mimogate', section_id, 'label') || section_id;
-		o.write = (section_id, formvalue) => {
-			if (uci.get('mimogate', section_id, 'label') !== formvalue)
-				uci.set('mimogate', section_id, 'label', formvalue);
-		};
-		o.validate = (section_id, value) => {
-			if (!section_id) return true;
-			const v = String(value || '').trim();
-			if (!v) return _('Node name is required.');
-			if (RESERVED_NAMES.has(v.toLowerCase()))
-				return _('Reserved name cannot be used: %s').format(v);
-			for (const other of uci.sections('mimogate', 'node')) {
-				if (other['.name'] !== section_id && String(other.label || '').trim() === v)
-					return _('Duplicate proxy node name: %s').format(v);
-			}
-			return true;
-		};
-
-		o = addOpt(s, form.ListValue, 'type', _('Protocol'), null, {
-			rmempty: false, default: 'vless', values: Object.entries(PROTO_LABELS)
+		addOpt(s, form.DummyValue, '_endpoint', _('Server & port'), {
+			modalonly: false, textvalue: (sid) => nodeSummary(uci.get('mimogate', sid)).endpoint
 		});
-		o.textvalue = (section_id) => {
-			const t = (uci.get('mimogate', section_id, 'type') || '').toLowerCase();
-			return PROTO_LABELS[t] || t || '—';
-		};
-
-		addOpt(s, form.DummyValue, '_endpoint', _('Server & port'), null, { modalonly: false })
-			.textvalue = (sid) => nodeSummary(uci.get('mimogate', sid)).endpoint;
-
-		addOpt(s, form.DummyValue, '_summary', _('Transport / Security'), null, { modalonly: false })
-			.textvalue = (sid) => nodeSummary(uci.get('mimogate', sid)).summary;
-
-		addOpt(s, form.Flag, 'enabled', _('Enable'), null, {
-			modalonly: false, default: '1', rmempty: false, editable: true
+		addOpt(s, form.DummyValue, '_summary', _('Transport / Security'), {
+			modalonly: false, textvalue: (sid) => nodeSummary(uci.get('mimogate', sid)).summary
 		});
+		addOpt(s, form.Flag, 'enabled', _('Enable'), { modalonly: false, default: '1', rmempty: false, editable: true });
 
 		const nonRaw = /^(hysteria2|vless|trojan|shadowsocks|tuic|anytls|socks|http)$/;
-		addOpt(s, form.Value, 'server', _('Server address'), null, {
-			modalonly: true, rmempty: false, datatype: 'host', depends: [[ 'type', nonRaw ]]
-		});
-		addOpt(s, form.Value, 'server_port', _('Server port'), null, {
-			modalonly: true, rmempty: false, default: '443', datatype: 'port', placeholder: '443', depends: [[ 'type', nonRaw ]]
-		});
-		addOpt(s, form.Value, 'uuid', _('UUID'), null, {
-			modalonly: true, rmempty: false, depends: [[ 'type', /^(vless|tuic)$/ ]]
-		});
-		addOpt(s, form.ListValue, 'method', _('Encryption method'), null, {
-			modalonly: true, rmempty: false, default: '2022-blake3-aes-128-gcm',
-			values: SS_METHODS, depends: [[ 'type', 'shadowsocks' ]]
-		});
-		addOpt(s, form.Value, 'username', _('Username'), null, {
-			modalonly: true, optional: true, depends: [[ 'type', /^(socks|http)$/ ]]
-		});
+		const streamProto = /^(vless|trojan)$/;
+		const vlessReality = [{ type: 'vless', security: 'reality' }];
+		const tlsDeps = [
+			[ 'type', /^(hysteria2|trojan|tuic|anytls)$/ ],
+			{ type: 'vless', security: 'tls' }
+		];
 
-		addOpt(s, form.Value, 'password', _('Password'), null, {
-			modalonly: true, password: true, ucioption: 'password', rmempty: false, retain: true,
-			depends: [[ 'type', /^(hysteria2|trojan|shadowsocks|anytls)$/ ]]
-		});
-		addOpt(s, form.Value, 'password_opt', _('Password'), null, {
-			modalonly: true, password: true, ucioption: 'password', optional: true, retain: true,
-			depends: [[ 'type', /^(tuic|socks|http)$/ ]]
-		});
+		modal('server', _('Server address'), { rmempty: false, datatype: 'host', depends: [[ 'type', nonRaw ]] });
+		modal('server_port', _('Server port'), { rmempty: false, default: '443', datatype: 'port', placeholder: '443', depends: [[ 'type', nonRaw ]] });
+		modal('uuid', _('UUID'), { rmempty: false, depends: [[ 'type', /^(vless|tuic)$/ ]] });
+		modal('method', _('Encryption method'), { cls: form.ListValue, rmempty: false, default: '2022-blake3-aes-128-gcm', values: SS_METHODS, depends: [[ 'type', 'shadowsocks' ]] });
+		modal('username', _('Username'), { optional: true, depends: [[ 'type', /^(socks|http)$/ ]] });
+		modal('password', _('Password'), { password: true, ucioption: 'password', rmempty: false, retain: true, depends: [[ 'type', /^(hysteria2|trojan|shadowsocks|anytls)$/ ]] });
+		modal('password_opt', _('Password'), { password: true, ucioption: 'password', optional: true, retain: true, depends: [[ 'type', /^(tuic|socks|http)$/ ]] });
 
-		addOpt(s, form.ListValue, 'flow', _('Flow'), null, {
-			modalonly: true, default: '',
+		modal('flow', _('Flow'), {
+			cls: form.ListValue, default: '',
 			values: [[ '', _('None') ], [ 'xtls-rprx-vision', 'xtls-rprx-vision' ]],
-			depends: [
-				{ 'type': 'vless', 'transport': 'tcp', 'security': 'tls' },
-				{ 'type': 'vless', 'transport': 'tcp', 'security': 'reality' }
-			]
+			depends: [{ type: 'vless', transport: 'tcp', security: 'tls' }, { type: 'vless', transport: 'tcp', security: 'reality' }]
 		});
-		addOpt(s, form.ListValue, 'packet_encoding', _('Packet encoding'), null, {
-			modalonly: true, default: '',
+		modal('packet_encoding', _('Packet encoding'), {
+			cls: form.ListValue, default: '',
 			values: [[ '', _('Default') ], [ 'xudp', 'xudp' ], [ 'packetaddr', 'packetaddr' ]],
 			depends: [[ 'type', 'vless' ]]
 		});
 
-		addOpt(s, form.Value, 'up_mbps', _('Upload bandwidth (Mbps)'), null, {
-			modalonly: true, datatype: 'uinteger', placeholder: '80', optional: true, depends: [[ 'type', 'hysteria2' ]]
-		});
-		addOpt(s, form.Value, 'down_mbps', _('Download bandwidth (Mbps)'), null, {
-			modalonly: true, datatype: 'uinteger', placeholder: '80', optional: true, depends: [[ 'type', 'hysteria2' ]]
-		});
-		o = addOpt(s, form.Value, 'server_ports', _('Port hopping'),
-			_('Optional UDP port range(s) for port hopping, e.g. 20000-50000 (comma-separated).'), {
-			modalonly: true, placeholder: '20000-50000', optional: true, depends: [[ 'type', 'hysteria2' ]]
-		});
-		o.validate = (section_id, value) => {
-			if (!section_id || !String(value || '').trim()) return true;
-			const parsed = parsePortHopSpec(value);
-			return parsed === 'overlap' ? _('Port hopping ranges must not overlap or repeat ports.')
-				: (parsed ? true : _('Enter ports or ranges (1-65535) separated by ASCII commas (,).'));
-		};
-		o = addOpt(s, form.Value, 'hop_interval', _('Hop interval (seconds)'),
-			_('Minimum 5 seconds.'), {
-			modalonly: true, placeholder: '30', optional: true,
-			depends: [{ 'type': 'hysteria2', 'server_ports': /.+/ }]
-		});
-		o.validate = (section_id, value) => {
-			if (!section_id || !String(value || '').trim()) return true;
-			const m = String(value).trim().match(/^(\d+)[sS]?$/);
-			return (m && +m[1] >= 5) ? true : _('Enter a duration of at least 5 seconds.');
-		};
-		addOpt(s, form.ListValue, 'obfs_type', _('Obfuscation'), null, {
-			modalonly: true, default: '', values: [[ '', _('None') ], [ 'salamander', 'Salamander' ]],
-			depends: [[ 'type', 'hysteria2' ]]
-		});
-		addOpt(s, form.Value, 'obfs_password', _('Obfuscation password'), null, {
-			modalonly: true, password: true, rmempty: false, depends: [{ 'type': 'hysteria2', 'obfs_type': 'salamander' }]
-		});
+		modal('up_mbps', _('Upload bandwidth (Mbps)'), { datatype: 'uinteger', placeholder: '80', optional: true, depends: [[ 'type', 'hysteria2' ]] });
+		modal('down_mbps', _('Download bandwidth (Mbps)'), { datatype: 'uinteger', placeholder: '80', optional: true, depends: [[ 'type', 'hysteria2' ]] });
+		modal('server_ports', _('Port hopping'), {
+			placeholder: '20000-50000', optional: true, depends: [[ 'type', 'hysteria2' ]],
+			validate: (sid, value) => {
+				if (!sid || !String(value || '').trim()) return true;
+				const parsed = parsePortHopSpec(value);
+				return parsed === 'overlap' ? _('Port hopping ranges must not overlap or repeat ports.')
+					: (parsed ? true : _('Enter ports or ranges (1-65535) separated by ASCII commas (,).'));
+			}
+		}, _('Optional UDP port range(s) for port hopping, e.g. 20000-50000 (comma-separated).'));
+		modal('hop_interval', _('Hop interval (seconds)'), {
+			placeholder: '30', optional: true, depends: [{ type: 'hysteria2', server_ports: /.+/ }],
+			validate: secMin(5, _('Enter a duration of at least 5 seconds.'))
+		}, _('Minimum 5 seconds.'));
+		modal('obfs_type', _('Obfuscation'), { cls: form.ListValue, default: '', values: [[ '', _('None') ], [ 'salamander', 'Salamander' ]], depends: [[ 'type', 'hysteria2' ]] });
+		modal('obfs_password', _('Obfuscation password'), { password: true, rmempty: false, depends: [{ type: 'hysteria2', obfs_type: 'salamander' }] });
 
-		addOpt(s, form.ListValue, 'congestion_control', _('Congestion control'), null, {
-			modalonly: true, default: 'bbr', values: [ 'cubic', 'bbr', 'new_reno' ], depends: [[ 'type', 'tuic' ]]
-		});
-		addOpt(s, form.ListValue, 'udp_relay_mode', _('UDP relay mode'), null, {
-			modalonly: true, default: 'native', values: [ 'native', 'quic' ], depends: [[ 'type', 'tuic' ]]
-		});
-		addOpt(s, form.Flag, 'zero_rtt_handshake', _('Reduce RTT (0-RTT)'), null, {
-			modalonly: true, default: '0', depends: [[ 'type', 'tuic' ]]
-		});
+		modal('congestion_control', _('Congestion control'), { cls: form.ListValue, default: 'bbr', values: [ 'cubic', 'bbr', 'new_reno' ], depends: [[ 'type', 'tuic' ]] });
+		modal('udp_relay_mode', _('UDP relay mode'), { cls: form.ListValue, default: 'native', values: [ 'native', 'quic' ], depends: [[ 'type', 'tuic' ]] });
+		modal('zero_rtt_handshake', _('Reduce RTT (0-RTT)'), { cls: form.Flag, default: '0', depends: [[ 'type', 'tuic' ]] });
 
-		const validatePositiveSec = (section_id, value) => {
-			if (!section_id || !String(value || '').trim()) return true;
-			const m = String(value).trim().match(/^(\d+)[sS]?$/);
-			return (m && +m[1] >= 1) ? true : _('Enter a positive number of seconds.');
-		};
-		o = addOpt(s, form.Value, 'idle_session_check_interval', _('Idle check interval (seconds)'), null, {
-			modalonly: true, placeholder: '30', optional: true, depends: [[ 'type', 'anytls' ]]
-		});
-		o.validate = validatePositiveSec;
-		o = addOpt(s, form.Value, 'idle_session_timeout', _('Idle session timeout (seconds)'), null, {
-			modalonly: true, placeholder: '30', optional: true, depends: [[ 'type', 'anytls' ]]
-		});
-		o.validate = validatePositiveSec;
-		addOpt(s, form.Value, 'min_idle_session', _('Min idle sessions'), null, {
-			modalonly: true, datatype: 'uinteger', placeholder: '0', optional: true, depends: [[ 'type', 'anytls' ]]
-		});
+		modal('idle_session_check_interval', _('Idle check interval (seconds)'), { placeholder: '30', optional: true, depends: [[ 'type', 'anytls' ]], validate: positiveSec });
+		modal('idle_session_timeout', _('Idle session timeout (seconds)'), { placeholder: '30', optional: true, depends: [[ 'type', 'anytls' ]], validate: positiveSec });
+		modal('min_idle_session', _('Min idle sessions'), { datatype: 'uinteger', placeholder: '0', optional: true, depends: [[ 'type', 'anytls' ]] });
 
-		addOpt(s, form.ListValue, 'transport', _('Transport'), null, {
-			modalonly: true, default: 'tcp',
+		modal('transport', _('Transport'), {
+			cls: form.ListValue, default: 'tcp',
 			values: [[ 'tcp', 'TCP' ], [ 'ws', 'WebSocket' ], [ 'grpc', 'gRPC' ], [ 'httpupgrade', 'HTTPUpgrade' ]],
-			depends: [[ 'type', /^(vless|trojan)$/ ]]
+			depends: [[ 'type', streamProto ]]
 		});
-		addOpt(s, form.Value, 'ws_path', _('WebSocket path'), null, {
-			modalonly: true, placeholder: '/', optional: true,
-			depends: [{ 'type': /^(vless|trojan)$/, 'transport': 'ws' }]
-		});
-		addOpt(s, form.Value, 'ws_host', _('WebSocket Host header'), null, {
-			modalonly: true, optional: true,
-			depends: [{ 'type': /^(vless|trojan)$/, 'transport': 'ws' }]
-		});
-		addOpt(s, form.Value, 'grpc_service_name', _('gRPC service name'), null, {
-			modalonly: true, optional: true,
-			depends: [{ 'type': /^(vless|trojan)$/, 'transport': 'grpc' }]
-		});
-		addOpt(s, form.Value, 'httpupgrade_path', _('HTTPUpgrade path'), null, {
-			modalonly: true, placeholder: '/', optional: true,
-			depends: [{ 'type': /^(vless|trojan)$/, 'transport': 'httpupgrade' }]
-		});
-		addOpt(s, form.Value, 'httpupgrade_host', _('HTTPUpgrade Host'), null, {
-			modalonly: true, optional: true,
-			depends: [{ 'type': /^(vless|trojan)$/, 'transport': 'httpupgrade' }]
-		});
+		for (const [ name, title, tr, cfg ] of [
+			[ 'ws_path', _('WebSocket path'), 'ws', { placeholder: '/', optional: true } ],
+			[ 'ws_host', _('WebSocket Host header'), 'ws', { optional: true } ],
+			[ 'grpc_service_name', _('gRPC service name'), 'grpc', { optional: true } ],
+			[ 'httpupgrade_path', _('HTTPUpgrade path'), 'httpupgrade', { placeholder: '/', optional: true } ],
+			[ 'httpupgrade_host', _('HTTPUpgrade Host'), 'httpupgrade', { optional: true } ]
+		]) {
+			modal(name, title, Object.assign({ depends: [{ type: streamProto, transport: tr }] }, cfg));
+		}
 
-		addOpt(s, form.ListValue, 'security', _('Transport security'), null, {
-			modalonly: true, default: 'tls',
+		modal('security', _('Transport security'), {
+			cls: form.ListValue, default: 'tls',
 			values: [[ 'none', _('None') ], [ 'tls', 'TLS' ], [ 'reality', 'Reality' ]],
 			depends: [[ 'type', 'vless' ]]
 		});
-		addOpt(s, form.Flag, 'tls', _('Enable TLS'), null, {
-			modalonly: true, default: '0', depends: [[ 'type', 'http' ]]
+		modal('tls', _('Enable TLS'), { cls: form.Flag, default: '0', depends: [[ 'type', 'http' ]] });
+		modal('tls_sni', _('TLS SNI (servername)'), {
+			optional: true,
+			depends: [ [ 'type', /^(hysteria2|trojan|tuic|anytls)$/ ], { type: 'vless', security: /^(tls|reality)$/ }, { type: 'http', tls: '1' } ]
 		});
-
-		const tlsDeps = [
-			[ 'type', /^(hysteria2|trojan|tuic|anytls)$/ ],
-			{ 'type': 'vless', 'security': 'tls' }
-		];
-		addOpt(s, form.Value, 'tls_sni', _('TLS SNI (servername)'), null, {
-			modalonly: true, optional: true,
+		modal('tls_insecure', _('Allow insecure TLS'), { cls: form.Flag, default: '0', depends: [ ...tlsDeps, { type: 'http', tls: '1' } ] });
+		modal('tls_alpn', _('ALPN'), { optional: true, depends: tlsDeps }, _('Comma-separated ALPN list, e.g. h3 or h2,http/1.1.'));
+		modal('utls_enabled', _('Enable uTLS'), {
+			cls: form.Flag, default: '0',
+			depends: [ [ 'type', /^(trojan|anytls)$/ ], { type: 'vless', security: 'tls' } ]
+		});
+		modal('utls_fingerprint', _('uTLS fingerprint'), {
+			cls: form.ListValue, default: 'chrome', values: UTLS_FPS,
 			depends: [
-				[ 'type', /^(hysteria2|trojan|tuic|anytls)$/ ],
-				{ 'type': 'vless', 'security': /^(tls|reality)$/ },
-				{ 'type': 'http', 'tls': '1' }
-			]
-		});
-		addOpt(s, form.Flag, 'tls_insecure', _('Allow insecure TLS'), null, {
-			modalonly: true, default: '0',
-			depends: [ ...tlsDeps, { 'type': 'http', 'tls': '1' } ]
-		});
-		addOpt(s, form.Value, 'tls_alpn', _('ALPN'),
-			_('Comma-separated ALPN list, e.g. h3 or h2,http/1.1.'), {
-			modalonly: true, optional: true, depends: tlsDeps
-		});
-		addOpt(s, form.Flag, 'utls_enabled', _('Enable uTLS'), null, {
-			modalonly: true, default: '0',
-			depends: [
-				[ 'type', /^(trojan|anytls)$/ ],
-				{ 'type': 'vless', 'security': 'tls' }
-			]
-		});
-		addOpt(s, form.ListValue, 'utls_fingerprint', _('uTLS fingerprint'), null, {
-			modalonly: true, default: 'chrome', values: UTLS_FPS,
-			depends: [
-				{ 'type': 'vless', 'security': 'reality' },
-				{ 'type': 'vless', 'security': 'tls', 'utls_enabled': '1' },
-				{ 'type': 'trojan', 'utls_enabled': '1' },
-				{ 'type': 'anytls', 'utls_enabled': '1' }
+				{ type: 'vless', security: 'reality' },
+				{ type: 'vless', security: 'tls', utls_enabled: '1' },
+				{ type: 'trojan', utls_enabled: '1' },
+				{ type: 'anytls', utls_enabled: '1' }
 			]
 		});
 
-		addOpt(s, form.Value, 'reality_public_key', _('Reality Public Key'), null, {
-			modalonly: true, rmempty: false, depends: [{ 'type': 'vless', 'security': 'reality' }]
+		modal('reality_public_key', _('Reality Public Key'), { rmempty: false, depends: vlessReality });
+		modal('reality_short_id', _('Reality Short ID'), {
+			optional: true, depends: vlessReality,
+			validate: (sid, value) => {
+				if (!sid || !String(value || '').trim()) return true;
+				const v = String(value).trim();
+				return (/^[0-9a-fA-F]{2,16}$/.test(v) && v.length % 2 === 0)
+					? true : _('Enter even-length hex characters (2-16 chars).');
+			}
 		});
-		o = addOpt(s, form.Value, 'reality_short_id', _('Reality Short ID'), null, {
-			modalonly: true, optional: true, depends: [{ 'type': 'vless', 'security': 'reality' }]
-		});
-		o.validate = (section_id, value) => {
-			if (!section_id || !String(value || '').trim()) return true;
-			const v = String(value).trim();
-			return (/^[0-9a-fA-F]{2,16}$/.test(v) && v.length % 2 === 0)
-				? true : _('Enter even-length hex characters (2-16 chars).');
-		};
-		addOpt(s, form.Flag, 'reality_support_x25519mlkem768', _('Support X25519MLKEM768'),
-			_('Required by Xray-core v26.9.8+ REALITY servers (use chrome fingerprint). Disable only for older servers.'), {
-			modalonly: true, default: '1', rmempty: false, depends: [{ 'type': 'vless', 'security': 'reality' }]
-		});
-		addOpt(s, form.Flag, 'tcp_fast_open', _('TCP Fast Open'), null, {
-			modalonly: true, default: '0',
-			depends: [[ 'type', /^(vless|trojan|shadowsocks|anytls|socks|http)$/ ]]
+		modal('reality_support_x25519mlkem768', _('Support X25519MLKEM768'), {
+			cls: form.Flag, default: '1', rmempty: false, depends: vlessReality
+		}, _('Required by Xray-core v26.9.8+ REALITY servers (use chrome fingerprint). Disable only for older servers.'));
+		modal('tcp_fast_open', _('TCP Fast Open'), {
+			cls: form.Flag, default: '0', depends: [[ 'type', /^(vless|trojan|shadowsocks|anytls|socks|http)$/ ]]
 		});
 
-		o = s.option(form.TextValue, 'raw_yaml', _('Raw Proxy YAML / JSON'),
-			_('Paste a single Mihomo proxy mapping (e.g. WireGuard or dialer-proxy node). "name" is overridden by the node Name above.'));
-		o.modalonly = true;
-		o.rmempty = false;
-		o.rows = 14;
-		o.monospace = true;
-		o.depends('type', 'raw');
-		o.validate = function(section_id, value) {
-			if (!section_id || this.section.formvalue(section_id, 'type') !== 'raw') return true;
-			const raw = String(value || '').trim();
-			if (!raw) return true;
-			if (raw.startsWith('{')) {
-				try {
-					const obj = JSON.parse(raw);
-					if (!obj || typeof obj !== 'object' || Array.isArray(obj) || typeof obj.type !== 'string' || !obj.type.trim())
-						return _('JSON must be an object with a valid "type" field.');
-				} catch (e) {
-					return _('Invalid JSON: %s').format(e.message);
+		modal('raw_yaml', _('Raw Proxy YAML / JSON'), {
+			cls: form.TextValue, rmempty: false, rows: 14, monospace: true, depends: [[ 'type', 'raw' ]],
+			validate: function(section_id, value) {
+				if (!section_id || this.section.formvalue(section_id, 'type') !== 'raw') return true;
+				const raw = String(value || '').trim();
+				if (!raw) return true;
+				if (raw.startsWith('{')) {
+					try {
+						const obj = JSON.parse(raw);
+						if (!obj || typeof obj !== 'object' || Array.isArray(obj) || typeof obj.type !== 'string' || !obj.type.trim())
+							return _('JSON must be an object with a valid "type" field.');
+					} catch (e) {
+						return _('Invalid JSON: %s').format(e.message);
+					}
+					return true;
 				}
+				if (/^(---|\.\.\.|%)/m.test(raw))
+					return _('Raw proxy YAML must be a single mapping object.');
+				if (!/^\s*(?:-\s+)?type:\s*\S+/m.test(raw))
+					return _('Raw proxy YAML must include a valid "type" field.');
 				return true;
 			}
-			if (/^(---|\.\.\.|%)/m.test(raw))
-				return _('Raw proxy YAML must be a single mapping object.');
-			if (!/^\s*(?:-\s+)?type:\s*\S+/m.test(raw))
-				return _('Raw proxy YAML must include a valid "type" field.');
-			return true;
-		};
+		}, _('Paste a single Mihomo proxy mapping (e.g. WireGuard or dialer-proxy node). "name" is overridden by the node Name above.'));
 
 		// Section 2: Subscriptions (proxy-providers)
-		const sub = m.section(form.GridSection, 'subscription', _('Subscriptions'),
-			_('Managed natively by Mihomo proxy-providers; fetched on start and updated on schedule. When no custom proxy-groups are written in config.yaml, subscriptions form the "auto" url-test group under "main-out".'));
-		sub.anonymous = false;
-		sub.addremove = true;
-		sub.sortable = true;
-		sub.cloneable = true;
-		sub.nodescriptions = true;
-		sub.sectiontitle = (section_id) => uci.get('mimogate', section_id, 'name') || section_id;
-		sub.modaltitle = (section_id) => {
-			const nm = uci.get('mimogate', section_id, 'name') || section_id;
-			return nm ? _('Edit subscription: %s').format(nm) : _('Subscription configuration');
-		};
+		const sub = initGrid('subscription', _('Subscriptions'),
+			_('Managed natively by Mihomo proxy-providers; fetched on start and updated on schedule. When no custom proxy-groups are written in config.yaml, subscriptions form the "auto" url-test group under "main-out".'),
+			'name', _('Edit subscription: %s'), _('Subscription configuration'));
 		const origSubAdd = sub.handleAdd, newSubIds = new Set();
 		sub.handleAdd = function(ev, name) {
 			if (name && !uci.get('mimogate', name)) newSubIds.add(name);
 			return origSubAdd.call(this, ev, name);
 		};
 
-		o = addOpt(sub, form.Value, 'name', _('Name'),
-			_('Provider identifier used in proxy-providers (letters, digits, "_" and "-").'), {
-			modalonly: true, rmempty: false, placeholder: 'airport'
-		});
-		o.forcewrite = true;
-		o.load = (section_id) => uci.get('mimogate', section_id, 'name') || section_id;
-		o.write = (section_id, formvalue) => {
-			if (uci.get('mimogate', section_id, 'name') !== formvalue)
-				uci.set('mimogate', section_id, 'name', formvalue);
-		};
-		o.validate = (section_id, value) => {
-			if (!section_id) return true;
-			const v = String(value || '').trim();
-			if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(v))
-				return _('Name must start with a letter/digit and contain only letters, digits, "_" or "-".');
-			if (RESERVED_NAMES.has(v.toLowerCase()))
-				return _('Reserved name cannot be used: %s').format(v);
-			for (const other of uci.sections('mimogate', 'subscription')) {
-				if (other['.name'] !== section_id && String(other.name || '').trim() === v)
-					return _('Duplicate subscription name: %s').format(v);
+		addOpt(sub, form.Value, 'name', _('Name'), {
+			modalonly: true, rmempty: false, placeholder: 'airport', forcewrite: true,
+			load: (sid) => uci.get('mimogate', sid, 'name') || sid,
+			write: (sid, v) => { if (uci.get('mimogate', sid, 'name') !== v) uci.set('mimogate', sid, 'name', v); },
+			validate: (sid, value) => {
+				if (!sid) return true;
+				const v = String(value || '').trim();
+				if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(v))
+					return _('Name must start with a letter/digit and contain only letters, digits, "_" or "-".');
+				if (RESERVED_NAMES.has(v.toLowerCase()))
+					return _('Reserved name cannot be used: %s').format(v);
+				for (const other of uci.sections('mimogate', 'subscription')) {
+					if (other['.name'] !== sid && String(other.name || '').trim() === v)
+						return _('Duplicate subscription name: %s').format(v);
+				}
+				return true;
 			}
-			return true;
-		};
+		}, _('Provider identifier used in proxy-providers (letters, digits, "_" and "-").'));
 
-		o = addOpt(sub, form.Value, 'url', _('Subscription URL'), null, {
-			rmempty: false, placeholder: 'https://example.net/subscription'
-		});
-		o.textvalue = (sid) => shortUrl(uci.get('mimogate', sid, 'url'));
-		o.validate = (section_id, value) => {
-			if (!section_id) return true;
-			const v = String(value || '').trim();
-			if (!/^https?:\/\/\S+$/i.test(v) || /^https?:\/\/example\.com(\/|$)/i.test(v))
-				return _('Enter a valid HTTP(S) subscription URL.');
-			return true;
-		};
-
-		o = addOpt(sub, form.Value, 'interval', _('Update interval (seconds)'), null, {
-			default: '86400', datatype: 'uinteger', placeholder: '86400', rmempty: false
-		});
-		o.textvalue = (sid) => {
-			const iv = uci.get('mimogate', sid, 'interval') || '86400';
-			return `${iv}s`;
-		};
-		o.validate = (section_id, value) => {
-			if (!section_id) return true;
-			const n = Number(String(value || '').trim());
-			return (Number.isInteger(n) && n >= 60) ? true : _('Update interval must be at least 60 seconds.');
-		};
-
-		o = addOpt(sub, form.ListValue, 'proxy', _('Pull via'),
-			_('Direct connection or an enabled manual node used to download this subscription.'), {
-			default: 'DIRECT', rmempty: false
-		});
-		o.load = function(section_id) {
-			this.keylist = [];
-			this.vallist = [];
-			this.value('DIRECT', 'DIRECT');
-			for (const n of uci.sections('mimogate', 'node')) {
-				const lbl = String(n.label || '').trim();
-				if (lbl && n.enabled !== '0')
-					this.value(lbl, lbl);
+		addOpt(sub, form.Value, 'url', _('Subscription URL'), {
+			rmempty: false, placeholder: 'https://example.net/subscription',
+			textvalue: (sid) => shortUrl(uci.get('mimogate', sid, 'url')),
+			validate: (sid, value) => {
+				if (!sid) return true;
+				const v = String(value || '').trim();
+				return (/^https?:\/\/\S+$/i.test(v) && !/^https?:\/\/example\.com(\/|$)/i.test(v))
+					? true : _('Enter a valid HTTP(S) subscription URL.');
 			}
-			const cur = uci.get('mimogate', section_id, 'proxy');
-			if (cur && cur !== 'DIRECT' && !this.keylist.includes(cur))
-				this.value(cur, cur);
-			return form.ListValue.prototype.load.call(this, section_id);
-		};
-
-		addOpt(sub, form.Flag, 'enabled', _('Enable'), null, {
-			modalonly: false, default: '1', rmempty: false, editable: true
 		});
 
-		addOpt(sub, form.Value, 'ua', _('User-Agent'),
-			_('Optional HTTP User-Agent header when fetching this subscription (leave empty for Mihomo default).'), {
-			modalonly: true, optional: true, placeholder: 'clash.meta'
+		addOpt(sub, form.Value, 'interval', _('Update interval (seconds)'), {
+			default: '86400', datatype: 'uinteger', placeholder: '86400', rmempty: false,
+			textvalue: (sid) => `${uci.get('mimogate', sid, 'interval') || '86400'}s`,
+			validate: (sid, value) => {
+				if (!sid) return true;
+				const n = Number(String(value || '').trim());
+				return (Number.isInteger(n) && n >= 60) ? true : _('Update interval must be at least 60 seconds.');
+			}
 		});
 
-		o = addOpt(sub, form.Value, 'exclude_filter', _('Exclude filter'),
-			_('Optional regular expression to exclude matching nodes (e.g. info/status entries).'), {
-			modalonly: true, optional: true, placeholder: DEFAULT_EXCLUDE_FILTER
-		});
-		o.forcewrite = true;
-		o.load = (sid) => uci.get('mimogate', sid, 'exclude_filter') ?? (newSubIds.has(sid) ? DEFAULT_EXCLUDE_FILTER : '');
-		o.write = (sid, v) => { newSubIds.delete(sid); if (uci.get('mimogate', sid, 'exclude_filter') !== v) uci.set('mimogate', sid, 'exclude_filter', v); };
-		o.remove = (sid) => { newSubIds.delete(sid); uci.unset('mimogate', sid, 'exclude_filter'); };
-		addOpt(sub, form.Value, 'filter', _('Include filter'),
-			_('Optional regular expression to keep only matching nodes.'), {
-			modalonly: true, optional: true
-		});
+		addOpt(sub, form.ListValue, 'proxy', _('Pull via'), {
+			default: 'DIRECT', rmempty: false,
+			load: function(sid) {
+				this.keylist = [];
+				this.vallist = [];
+				this.value('DIRECT', 'DIRECT');
+				for (const n of uci.sections('mimogate', 'node')) {
+					const lbl = String(n.label || '').trim();
+					if (lbl && n.enabled !== '0')
+						this.value(lbl, lbl);
+				}
+				const cur = uci.get('mimogate', sid, 'proxy');
+				if (cur && cur !== 'DIRECT' && !this.keylist.includes(cur))
+					this.value(cur, cur);
+				return form.ListValue.prototype.load.call(this, sid);
+			}
+		}, _('Direct connection or an enabled manual node used to download this subscription.'));
+
+		addOpt(sub, form.Flag, 'enabled', _('Enable'), { modalonly: false, default: '1', rmempty: false, editable: true });
+		addOpt(sub, form.Value, 'ua', _('User-Agent'), { modalonly: true, optional: true, placeholder: 'clash.meta' },
+			_('Optional HTTP User-Agent header when fetching this subscription (leave empty for Mihomo default).'));
+		addOpt(sub, form.Value, 'exclude_filter', _('Exclude filter'), {
+			modalonly: true, optional: true, placeholder: DEFAULT_EXCLUDE_FILTER, forcewrite: true,
+			load: (sid) => uci.get('mimogate', sid, 'exclude_filter') ?? (newSubIds.has(sid) ? DEFAULT_EXCLUDE_FILTER : ''),
+			write: (sid, v) => { newSubIds.delete(sid); if (uci.get('mimogate', sid, 'exclude_filter') !== v) uci.set('mimogate', sid, 'exclude_filter', v); },
+			remove: (sid) => { newSubIds.delete(sid); uci.unset('mimogate', sid, 'exclude_filter'); }
+		}, _('Optional regular expression to exclude matching nodes (e.g. info/status entries).'));
+		addOpt(sub, form.Value, 'filter', _('Include filter'), { modalonly: true, optional: true },
+			_('Optional regular expression to keep only matching nodes.'));
 
 		const snapNodes = () => new Map(uci.sections('mimogate', 'node').map(n => [ n['.name'], JSON.stringify(Object.keys(n).filter(k => k[0] !== '.' && k !== 'enabled').sort().map(k => [ k, n[k] ])) ]));
 		const nodeSnap = snapNodes();
@@ -874,7 +745,8 @@ return view.extend({
 		const validateAllSources = async () => {
 			const nodes = uci.sections('mimogate', 'node');
 			const subs = uci.sections('mimogate', 'subscription');
-			const serviceEnabled = uci.get('mimogate', 'config', 'enabled') === '1';
+			const cfg = uci.get('mimogate', 'config') || {};
+			const serviceEnabled = cfg.enabled === '1';
 
 			const enabledNodeNames = new Set();
 			for (const n of nodes) {
@@ -897,11 +769,11 @@ return view.extend({
 				throw new Error(_('No enabled proxy nodes or subscriptions. Enable at least one on the Node management page.'));
 
 			const cfgBase = {
-				inbound_mode: uci.get('mimogate', 'config', 'inbound_mode') || 'tun',
-				panel_enabled: uci.get('mimogate', 'config', 'panel_enabled') || '0',
-				panel_port: uci.get('mimogate', 'config', 'panel_port') || '9090',
-				panel_secret: uci.get('mimogate', 'config', 'panel_secret') || '',
-				log_level: uci.get('mimogate', 'config', 'log_level') || 'warning'
+				inbound_mode: cfg.inbound_mode || 'tun',
+				panel_enabled: cfg.panel_enabled || '0',
+				panel_port: cfg.panel_port || '9090',
+				panel_secret: cfg.panel_secret || '',
+				log_level: cfg.log_level || 'warning'
 			};
 
 			if (hasEnabled) {

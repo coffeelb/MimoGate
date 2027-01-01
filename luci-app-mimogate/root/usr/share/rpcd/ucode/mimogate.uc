@@ -36,18 +36,15 @@ function readBundledCnDate() {
 	return null;
 }
 
-function countEnabledSources(uci) {
-	let nodes = 0;
-	let subs = 0;
-	uci.foreach('mimogate', 'node', sec => {
-		if (sec?.enabled != '0')
-			nodes++;
-	});
-	uci.foreach('mimogate', 'subscription', sec => {
-		if (sec?.enabled != '0')
-			subs++;
-	});
-	return { nodes, subs };
+function hasEnabledSource(uci) {
+	let found = false;
+	for (let secType in [ 'node', 'subscription' ]) {
+		uci.foreach('mimogate', secType, sec => {
+			if (sec?.enabled != '0')
+				found = true;
+		});
+	}
+	return found;
 }
 
 function formatValidationError(result) {
@@ -94,7 +91,6 @@ function status(request) {
 		const cnStat = fs.stat(cnCache);
 		const uci = cursor();
 		const logLevel = uci.get('mimogate', 'config', 'log_level');
-		const counts = countEnabledSources(uci);
 		request.reply({
 			ok: true,
 			running: !!instance?.running,
@@ -102,7 +98,7 @@ function status(request) {
 			enabled: uci.get('mimogate', 'config', 'enabled') == '1',
 			log_level: index([ 'error', 'warning', 'info', 'debug' ], logLevel) >= 0 ? logLevel : 'warning',
 			panel_enabled: uci.get('mimogate', 'config', 'panel_enabled') == '1',
-			configured: (counts.nodes + counts.subs) > 0,
+			configured: hasEnabledSource(uci),
 			core_installed: fs.access(core, 'x'),
 			cn_cached: !!cnStat?.size,
 			cn_mtime: cnStat?.size ? cnStat.mtime : null,
@@ -150,82 +146,73 @@ function mkStaging(pattern, files) {
 	};
 }
 
-function validateInput(request, save) {
-	const content = request.args.content;
+function runStagedValidation(request, text, limit, invalidMsg, limitMsg, pattern, fileName, getConfig, onValid) {
 	if (saving)
 		return failure('Another configuration check is already in progress. Please try again shortly.');
-	if (type(content) != 'string' || !length(trim(content)) || index(content, chr(0)) >= 0)
-		return failure('Enter valid YAML text.');
-	if (length(content) > maxSize)
-		return failure('The configuration file exceeds the 48 KiB web editor limit.');
+	if (type(text) != 'string' || !length(trim(text)) || index(text, chr(0)) >= 0)
+		return failure(invalidMsg);
+	if (length(text) > limit)
+		return failure(limitMsg);
 	if (!fs.access(core, 'x'))
 		return failure('Mihomo core was not found.');
 
-	if (!fs.stat(directory) && !fs.mkdir(directory, 0o700) && !fs.stat(directory))
-		return failure('Could not create the configuration directory.');
+	const cfg = getConfig();
+	if (cfg.error)
+		return cfg.error;
 
-	const st = mkStaging('/etc/mimogate/.stage.XXXXXX', [ 'runtime.yaml', 'config.yaml' ]);
+	const st = mkStaging(pattern, [ 'runtime.yaml', fileName ]);
 	if (!st)
 		return failure('Could not create a temporary directory.');
 
-	const candidate = st.dir + '/config.yaml';
+	const stagedPath = st.dir + '/' + fileName;
 	const runtime = st.dir + '/runtime.yaml';
-	if (fs.writefile(candidate, content) != length(content) || !fs.chmod(candidate, 0o600))
+	if (fs.writefile(stagedPath, text) != length(text) || !fs.chmod(stagedPath, 0o600))
 		return st.cleanup(failure('Could not write the temporary configuration file.'));
 
 	saving = true;
-	const deferred = validateConfig(candidate, runtime, { skeleton: true }, error => {
-		if (error)
-			return request.reply(st.cleanup(error));
-
-		if (save && !fs.rename(candidate, config))
-			return request.reply(st.cleanup(failure('Could not save the configuration file.')));
-
-		request.reply(st.cleanup(save ? { ok: true, content } : { ok: true }));
+	const source = cfg.source ?? stagedPath;
+	const opts = cfg.override ? { override: stagedPath, skeleton: cfg.skeleton } : { skeleton: cfg.skeleton };
+	const deferred = validateConfig(source, runtime, opts, error => {
+		request.reply(st.cleanup(error ?? onValid(stagedPath)));
 	});
 	return deferred ?? st.cleanup(failure('Could not run Mihomo validation, or validation timed out.'));
 }
 
+function validateInput(request, save) {
+	const content = request.args.content;
+	return runStagedValidation(request, content, maxSize, 'Enter valid YAML text.',
+		'The configuration file exceeds the 48 KiB web editor limit.',
+		'/etc/mimogate/.stage.XXXXXX', 'config.yaml',
+		() => (!fs.stat(directory) && !fs.mkdir(directory, 0o700) && !fs.stat(directory))
+			? { error: failure('Could not create the configuration directory.') }
+			: { skeleton: true },
+		candidate => {
+			if (save && !fs.rename(candidate, config))
+				return failure('Could not save the configuration file.');
+			return save ? { ok: true, content } : { ok: true };
+		});
+}
+
 function checkNodes(request) {
 	const payload = request.args.payload;
-	if (saving)
-		return failure('Another configuration check is already in progress. Please try again shortly.');
-	if (type(payload) != 'string' || !length(trim(payload)) || index(payload, chr(0)) >= 0)
-		return failure('Invalid validation payload.');
-	if (length(payload) > maxSize * 4)
-		return failure('Validation payload exceeds size limit.');
-	if (!fs.access(core, 'x'))
-		return failure('Mihomo core was not found.');
-
-	let parsed;
-	try {
-		parsed = json(payload);
-	} catch (e) {
-		return failure('Invalid validation payload.');
-	}
-	if (type(parsed) != 'object')
-		return failure('Invalid validation payload.');
-
-	const source = fs.stat(config)?.size ? config : template;
-	if (!fs.stat(source)?.size)
-		return failure('Could not read the configuration file.');
-
-	const st = mkStaging('/tmp/.mimogate-check.XXXXXX', [ 'runtime.yaml', 'override.json' ]);
-	if (!st)
-		return failure('Could not create a temporary directory.');
-
-	const overridePath = st.dir + '/override.json';
-	const runtime = st.dir + '/runtime.yaml';
-	if (fs.writefile(overridePath, payload) != length(payload) || !fs.chmod(overridePath, 0o600))
-		return st.cleanup(failure('Could not write the temporary configuration file.'));
-
-	saving = true;
-	const deferred = validateConfig(source, runtime, { override: overridePath, skeleton: !!parsed.skeleton }, error => {
-		if (error)
-			return request.reply(st.cleanup(error));
-		request.reply(st.cleanup({ ok: true }));
-	});
-	return deferred ?? st.cleanup(failure('Could not run Mihomo validation, or validation timed out.'));
+	return runStagedValidation(request, payload, maxSize * 4, 'Invalid validation payload.',
+		'Validation payload exceeds size limit.',
+		'/tmp/.mimogate-check.XXXXXX', 'override.json',
+		() => {
+			let parsed;
+			try {
+				parsed = json(payload);
+			} catch (e) {
+				return { error: failure('Invalid validation payload.') };
+			}
+			if (type(parsed) != 'object')
+				return { error: failure('Invalid validation payload.') };
+			const source = fs.stat(config)?.size ? config : template;
+			if (!fs.stat(source)?.size)
+				return { error: failure('Could not read the configuration file.') };
+			return { source, override: true, skeleton: !!parsed.skeleton };
+		},
+		() => ({ ok: true }));
 }
 
 function setLogLevel(request) {
@@ -291,8 +278,7 @@ function serviceAction(request) {
 	if (action == 'start' || action == 'restart') {
 		if (!fs.access(core, 'x'))
 			return failure('Mihomo core was not found.');
-		const counts = countEnabledSources(cursor());
-		if ((counts.nodes + counts.subs) == 0)
+		if (!hasEnabledSource(cursor()))
 			return failure('Enable at least one proxy node or subscription on the Node management page first.');
 	}
 
