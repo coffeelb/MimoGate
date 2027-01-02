@@ -9,6 +9,9 @@ if [ -z "$(uci -q get mimogate.config.listen_interfaces)" ]; then
 	uci -q add_list mimogate.config.listen_interfaces="${lan_dev:-br-lan}"
 fi
 uci -q commit mimogate
+if [ -f /etc/init.d/mimogate.apk-new ]; then
+	mv -f /etc/init.d/mimogate.apk-new /etc/init.d/mimogate && chmod 0755 /etc/init.d/mimogate
+fi
 /etc/init.d/mimogate enable 2>/dev/null
 [ -x /etc/init.d/firewall ] && /etc/init.d/firewall reload >/dev/null 2>&1 || true
 

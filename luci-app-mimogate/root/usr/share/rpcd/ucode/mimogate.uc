@@ -258,7 +258,7 @@ function connectionCheck(request) {
 	if (!url)
 		return failure('Invalid test target.');
 
-	return exec('/bin/uclient-fetch', [ '-q', '-T', '5', '-O', '/dev/null', url ], result => {
+	return exec('/bin/uclient-fetch', [ '-4', '-q', '-T', '5', '-O', '/dev/null', url ], result => {
 		request.reply({ ok: true, result: result?.code == 0 });
 	}) ?? failure('Could not run connectivity check.');
 }
