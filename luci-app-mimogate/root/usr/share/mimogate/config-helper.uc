@@ -1264,7 +1264,7 @@ function cmdPrepare(src, dst, opts) {
 			'  gso-max-size: 65536',
 			'  auto-route: false',
 			'  auto-redirect: false',
-			'  auto-detect-interface: true',
+			'  auto-detect-interface: false',
 			'  dns-hijack:',
 			'    - any:53',
 			'    - tcp://any:53'
